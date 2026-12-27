@@ -2,43 +2,50 @@ import { useEffect, useMemo, useState } from 'react'
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { getVersion as getAppVersion } from '@tauri-apps/api/app'
 import {
-  Avatar,
   Box,
   Button,
-  CircularProgress,
   FormControlLabel,
-  IconButton,
-  Slider,
   Stack,
   Switch,
   Tab,
   Tabs,
-  TextField,
   ToggleButton,
   ToggleButtonGroup,
   Typography,
 } from '@mui/material'
-import DeleteRoundedIcon from '@mui/icons-material/DeleteRounded'
-import FiberManualRecordRoundedIcon from '@mui/icons-material/FiberManualRecordRounded'
-import StopRoundedIcon from '@mui/icons-material/StopRounded'
-import BackspaceRoundedIcon from '@mui/icons-material/BackspaceRounded'
 import {
   DEFAULT_WALLPAPER_VIEW,
   type WallpaperView,
   type WallpaperSettings,
 } from '../wallpaper'
-import WallpaperViewEditorDialog from './WallpaperViewEditorDialog'
 import HostPageHeader from './HostPageHeader'
 import HostUpdatePanel from './HostUpdatePanel'
 import HostDevToolsPanel from './HostDevToolsPanel'
 import HostCliControlPanel from './HostCliControlPanel'
+import SettingsAppearanceTab from './settings/SettingsAppearanceTab'
+import SettingsPluginsTab from './settings/SettingsPluginsTab'
+import SettingsShortcutTab from './settings/SettingsShortcutTab'
+import SettingsWebviewTab from './settings/SettingsWebviewTab'
+import {
+  APP_STORAGE_ID,
+  DEFAULT_WAKE_SHORTCUT,
+  DEFAULT_WEBVIEW_SETTINGS,
+  DISABLED_PLUGINS_KEY,
+  PROJECT_GITHUB_URL,
+  makeWallpaperDataUrl,
+  normalizeStringList,
+  pickImageFile,
+  type AutoStartStatus,
+  type MainWindowFocusMode,
+  type PluginManageItem,
+  type WebviewSettings,
+} from './settings/settingsTypes'
 import {
   hostButtonSx,
   hostPageRootSx,
   hostPageScrollSx,
   hostSurfaceSx,
   hostTabsSx,
-  hostTextFieldSx,
   hostToggleGroupSx,
 } from './hostUiStyles'
 import { useHostAppearance } from './hostAppearance'
@@ -50,11 +57,6 @@ import AppRegistrationPanel from '../apps/AppRegistrationPanel'
 import type { AppRegistrationEditRequest, RegisteredApp, RegisteredAppUpdatePatch } from '../apps/types'
 import { IS_HOST_DEV_PROFILE } from '../hostProfile'
 
-const DEFAULT_WAKE_SHORTCUT = 'control+alt+Space'
-const MAX_VIDEO_RATE = 16
-const PROJECT_GITHUB_URL = 'https://github.com/eucli-projects/fast-window'
-const APP_STORAGE_ID = '__app'
-const DISABLED_PLUGINS_KEY = 'disabledPlugins'
 const TAB_GENERAL = 0
 const TAB_APPEARANCE = 1
 const TAB_DATA = 2
@@ -78,15 +80,6 @@ function toast(message: string) {
   void hostToast(message)
 }
 
-function normalizeStringList(value: unknown): string[] {
-  if (!Array.isArray(value)) return []
-  const list: string[] = []
-  for (const item of value) {
-    if (typeof item === 'string' && item.trim()) list.push(item)
-  }
-  return list
-}
-
 async function resolvePluginIcon(pluginId: string, icon: unknown): Promise<string | undefined> {
   const raw = typeof icon === 'string' ? icon.trim() : ''
   if (!raw) return undefined
@@ -105,108 +98,6 @@ async function resolvePluginIcon(pluginId: string, icon: unknown): Promise<strin
   }
 
   return raw
-}
-
-async function pickImageFile(): Promise<File | null> {
-  return new Promise(resolve => {
-    const input = document.createElement('input')
-    input.type = 'file'
-    input.accept = 'image/png,image/jpeg,image/webp'
-    input.onchange = () => {
-      const file = input.files?.[0] ?? null
-      resolve(file)
-      input.remove()
-    }
-    input.oncancel = () => {
-      resolve(null)
-      input.remove()
-    }
-    input.style.position = 'fixed'
-    input.style.left = '-9999px'
-    document.body.appendChild(input)
-    input.click()
-  })
-}
-
-async function makeWallpaperDataUrl(file: File, maxPx: number): Promise<string> {
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onerror = () => reject(new Error('读取图片失败'))
-    reader.onload = () => resolve(String(reader.result || ''))
-    reader.readAsDataURL(file)
-  })
-
-  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const el = new Image()
-    el.onload = () => resolve(el)
-    el.onerror = () => reject(new Error('加载图片失败'))
-    el.src = dataUrl
-  })
-
-  const w = img.naturalWidth || img.width
-  const h = img.naturalHeight || img.height
-  if (!w || !h) throw new Error('图片尺寸无效')
-
-  const scale = Math.min(1, maxPx / Math.max(w, h))
-  const outW = Math.max(1, Math.round(w * scale))
-  const outH = Math.max(1, Math.round(h * scale))
-
-  const canvas = document.createElement('canvas')
-  canvas.width = outW
-  canvas.height = outH
-  const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('Canvas 不可用')
-  ctx.drawImage(img, 0, 0, outW, outH)
-
-  const webp = canvas.toDataURL('image/webp', 0.86)
-  return webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/jpeg', 0.88)
-}
-
-function clampRate(raw: number) {
-  if (!Number.isFinite(raw)) return 1
-  return Math.min(MAX_VIDEO_RATE, Math.max(0.25, raw))
-}
-
-type AutoStartStatus = {
-  supported: boolean
-  enabled: boolean
-  scope: string
-}
-
-type MainWindowFocusMode = 'autoHide' | 'normal' | 'alwaysOnTop'
-
-type WebviewVideoSpeedPreset = {
-  label: string
-  rate: number
-  shortcut?: string | null
-}
-
-type WebviewSettings = {
-  video: {
-    defaultRate: number
-    maxRate: number
-    presets: WebviewVideoSpeedPreset[]
-  }
-}
-
-type PluginManageItem = {
-  id: string
-  name: string
-  version: string
-  description: string
-  icon?: string
-}
-
-const DEFAULT_WEBVIEW_SETTINGS: WebviewSettings = {
-  video: {
-    defaultRate: 1,
-    maxRate: MAX_VIDEO_RATE,
-    presets: [
-      { label: '1x', rate: 1, shortcut: null },
-      { label: '1.5x', rate: 1.5, shortcut: null },
-      { label: '2x', rate: 2, shortcut: null },
-    ],
-  },
 }
 
 export default function SettingsView(props: {
@@ -334,7 +225,7 @@ export default function SettingsView(props: {
       setModeShortcutInput(modeShot)
       setWebview(wv || DEFAULT_WEBVIEW_SETTINGS)
     }
-    load()
+    void load()
   }, [])
 
   async function applyWallpaperSettings(next: {
@@ -476,14 +367,13 @@ export default function SettingsView(props: {
 
   async function setPluginDisabled(pluginId: string, disabled: boolean) {
     const id = String(pluginId || '').trim()
-    if (!id) return
-    if (pluginManageSavingId) return
+    if (!id || pluginManageSavingId) return
     setPluginManageSavingId(id)
     try {
-      const current = new Set(pluginManageDisabledIds)
-      if (disabled) current.add(id)
-      else current.delete(id)
-      const next = Array.from(current)
+      const nextSet = new Set(pluginManageDisabledIds)
+      if (disabled) nextSet.add(id)
+      else nextSet.delete(id)
+      const next = Array.from(nextSet)
       await invoke('storage_set', { pluginId: APP_STORAGE_ID, key: DISABLED_PLUGINS_KEY, value: next })
       setPluginManageDisabledIds(next)
       window.dispatchEvent(new CustomEvent('fast-window:plugins-changed'))
@@ -498,7 +388,7 @@ export default function SettingsView(props: {
 
   useEffect(() => {
     if (tabIndex !== TAB_PLUGINS) return
-    loadPluginManage()
+    void loadPluginManage()
   }, [tabIndex])
 
   useEffect(() => {
@@ -634,7 +524,7 @@ export default function SettingsView(props: {
 
       setRecording(false)
       setInput(shot)
-      save(shot)
+      void save(shot)
     }
 
     window.addEventListener('keydown', onKeyDown, true)
@@ -701,7 +591,7 @@ export default function SettingsView(props: {
 
       setModeShortcutRecording(false)
       setModeShortcutInput(shot)
-      saveMainWindowModeShortcut(shot)
+      void saveMainWindowModeShortcut(shot)
     }
 
     window.addEventListener('keydown', onKeyDown, true)
@@ -759,876 +649,265 @@ export default function SettingsView(props: {
           </Tabs>
         </Box>
 
-      <Box role="tabpanel" hidden={tabIndex !== TAB_GENERAL} id="settings-tabpanel-0" aria-labelledby="settings-tab-0" sx={{ pt: 0.5 }}>
-        {tabIndex === TAB_GENERAL ? (
-          <Stack spacing={1.25}>
-            <Box sx={panelSx}>
-              <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                开机自启
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                {autoStart.supported
-                  ? `开启后会在 Windows 登录后自动运行（${autoStart.scope === 'currentUser' ? '当前用户' : autoStart.scope}）。配置写入 ${
-                      dataDir ? `${dataDir}/__app/app.json` : 'data/__app/app.json'
-                    } 的 autoStart`
-                  : '当前平台不支持开机自启设置'}
-              </Typography>
-              <Box sx={{ mt: 1, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
-                <FormControlLabel
-                  sx={{ m: 0 }}
-                  control={
-                    <Switch
-                      checked={autoStart.enabled}
-                      disabled={!autoStart.supported || autoStartSaving || saving || recording}
-                      onChange={e => saveAutoStart(e.target.checked)}
-                      inputProps={{ 'aria-label': '开机自启' }}
-                    />
-                  }
-                  label={autoStart.enabled ? '已开启' : '已关闭'}
-                />
-                <Typography variant="caption" color="text.secondary">
-                  {autoStart.supported ? '仅影响本机当前用户' : '不可用'}
-                </Typography>
-              </Box>
-            </Box>
-
-            <Box sx={panelSx}>
-              <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                启动时检查宿主更新
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                开启后每次启动 Fast Window 都会读取远程清单；如果发现新宿主版本，会在顶部栏显示一次“新版本可用”提示，点击提示即可在本次运行中隐藏。
-              </Typography>
-              <Box sx={{ mt: 1, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
-                <FormControlLabel
-                  sx={{ m: 0 }}
-                  control={
-                    <Switch
-                      checked={hostAutoUpdateCheckEnabled}
-                      disabled={hostAutoUpdateCheckSaving || saving || recording}
-                      onChange={e => void saveHostAutoUpdateCheckEnabled(e.target.checked)}
-                      inputProps={{ 'aria-label': '启动时检查宿主更新' }}
-                    />
-                  }
-                  label={hostAutoUpdateCheckEnabled ? '已开启' : '已关闭'}
-                />
-                <Typography variant="caption" color="text.secondary">
-                  只提示，不自动安装
-                </Typography>
-              </Box>
-            </Box>
-
-            <HostCliControlPanel panelSx={panelSx} />
-
-            <Box sx={panelSx}>
-              <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                主窗口模式
-              </Typography>
-              <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'pre-line' }}>
-                默认模式：主窗口失焦后自动隐藏
-                {'\n'}窗口模式：主窗口失焦不隐藏，只会被其它窗口盖住
-                {'\n'}置顶模式：主窗口失焦不隐藏，并保持在最上层
-              </Typography>
-
-              <Box sx={{ mt: 1 }}>
-                <ToggleButtonGroup
-                  exclusive
-                  value={mainWindowMode}
-                  onChange={(_, next) => {
-                    if (!next) return
-                    if (next === mainWindowMode) return
-                    void saveMainWindowMode(next as MainWindowFocusMode)
-                  }}
-                  aria-label="主窗口模式"
-                  size="small"
-                  disabled={mainWindowModeSaving || saving || recording || modeShortcutRecording}
-                  sx={hostToggleGroupSx}
-                >
-                  <ToggleButton value="autoHide" aria-label="默认模式">
-                    默认模式
-                  </ToggleButton>
-                  <ToggleButton value="normal" aria-label="窗口模式">
-                    窗口模式
-                  </ToggleButton>
-                  <ToggleButton value="alwaysOnTop" aria-label="置顶模式">
-                    置顶模式
-                  </ToggleButton>
-                </ToggleButtonGroup>
-              </Box>
-            </Box>
-
-          </Stack>
-        ) : null}
-      </Box>
-
-      <Box role="tabpanel" hidden={tabIndex !== TAB_APPEARANCE} id="settings-tabpanel-1" aria-labelledby="settings-tab-1" sx={{ pt: 0.5 }}>
-        {tabIndex === TAB_APPEARANCE ? (
-          <Stack spacing={1.25}>
-            <Box sx={theme => ({ ...panelSx(theme), display: 'grid', gap: 1 })}>
-              <Box>
+        <Box role="tabpanel" hidden={tabIndex !== TAB_GENERAL} id="settings-tabpanel-0" aria-labelledby="settings-tab-0" sx={{ pt: 0.5 }}>
+          {tabIndex === TAB_GENERAL ? (
+            <Stack spacing={1.25}>
+              <Box sx={panelSx}>
                 <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                  壁纸背景（主窗口）
+                  开机自启
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
-                  仅影响宿主主窗口；可调透明度与模糊，不影响插件自身渲染。
+                  {autoStart.supported
+                    ? `开启后会在 Windows 登录后自动运行（${autoStart.scope === 'currentUser' ? '当前用户' : autoStart.scope}）。配置写入 ${
+                        dataDir ? `${dataDir}/__app/app.json` : 'data/__app/app.json'
+                      } 的 autoStart`
+                    : '当前平台不支持开机自启设置'}
                 </Typography>
-              </Box>
-
-              <Box
-                sx={{
-                  position: 'relative',
-                  height: 120,
-                  borderRadius: 2,
-                  overflow: 'hidden',
-                  bgcolor: 'action.hover',
-                }}
-              >
-                {wallpaper?.filePath ? (
-                  <>
-                    <Box
-                      component="img"
-                      alt=""
-                      draggable={false}
-                      src={`${wallpaperBaseUrl}?rev=${wallpaper.rev ?? 0}`}
-                      aria-hidden
-                      sx={{
-                        position: 'absolute',
-                        inset: 0,
-                        width: '100%',
-                        height: '100%',
-                        objectFit: 'cover',
-                        objectPosition: `${wallpaperView.x}% ${wallpaperView.y}%`,
-                        transform: `scale(${(wallpaperView.scale || 1) * 1.05})`,
-                        transformOrigin: `${wallpaperView.x}% ${wallpaperView.y}%`,
-                        opacity: Math.max(0, Math.min(1, wallpaper.opacity || 0)),
-                        filter: `blur(${Math.max(0, Math.min(40, wallpaper.blur || 0))}px)`,
-                      }}
-                    />
-                    <Box sx={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <Typography
-                        variant="caption"
-                        sx={{ px: 1, py: 0.25, borderRadius: 999, bgcolor: 'rgba(0,0,0,0.35)', color: '#fff' }}
-                      >
-                        预览
-                      </Typography>
-                    </Box>
-                  </>
-                ) : (
-                  <Box sx={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <Typography variant="caption" color="text.secondary">
-                      未设置壁纸
-                    </Typography>
-                  </Box>
-                )}
-              </Box>
-
-              <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                <Button size="small" variant="text" sx={hostButtonSx} onClick={chooseWallpaperImage} disabled={wallpaperSaving || saving || recording}>
-                  添加壁纸
-                </Button>
-                <Button
-                  size="small"
-                  variant="text"
-                  sx={hostButtonSx}
-                  onClick={() => setWallpaperViewOpen(true)}
-                  disabled={wallpaperSaving || saving || recording || !wallpaper?.filePath}
-                >
-                  调整取景
-                </Button>
-              </Box>
-
-              {wallpaper?.filePath ? (
-                <WallpaperViewEditorDialog
-                  open={wallpaperViewOpen}
-                  imageUrl={`${wallpaperBaseUrl}?rev=${wallpaper.rev ?? 0}`}
-                  targetAspect={targetAspect}
-                  initialView={wallpaperView}
-                  onClose={() => setWallpaperViewOpen(false)}
-                  onSave={v => void saveWallpaperView(v)}
-                />
-              ) : null}
-
-              {Array.isArray(wallpaper?.items) && wallpaper.items.length ? (
-                <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                  {wallpaper.items.map(it => {
-                    const active = !!wallpaper?.activeId && wallpaper.activeId === it.id
-                    const thumbUrl = `${wallpaperBaseUrl}?id=${encodeURIComponent(it.id)}&rev=${it.rev ?? 0}`
-                    return (
-                      <Box
-                        key={it.id}
-                        role="button"
-                        tabIndex={0}
-                        aria-label={active ? '当前壁纸' : '切换壁纸'}
-                        onClick={() => void setActiveWallpaper(it.id)}
-                        onKeyDown={e => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault()
-                            void setActiveWallpaper(it.id)
-                          }
-                        }}
-                        sx={{
-                          width: 88,
-                          height: 52,
-                          borderRadius: 1.5,
-                          overflow: 'hidden',
-                          position: 'relative',
-                          cursor: wallpaperSaving || saving || recording ? 'not-allowed' : 'pointer',
-                          pointerEvents: wallpaperSaving || saving || recording ? 'none' : 'auto',
-                          boxShadow: active ? 4 : 0,
-                          transform: active ? 'translateY(-1px)' : 'none',
-                          bgcolor: 'action.hover',
-                        }}
-                      >
-                        <Box
-                          aria-hidden
-                          sx={{
-                            position: 'absolute',
-                            inset: 0,
-                            backgroundImage: `url(${thumbUrl})`,
-                            backgroundSize: 'cover',
-                            backgroundPosition: 'center',
-                            transform: 'scale(1.02)',
-                          }}
-                        />
-                        <Box sx={{ position: 'absolute', top: 2, right: 2 }}>
-                          <IconButton
-                            aria-label="删除壁纸"
-                            size="small"
-                            color="error"
-                            onClick={e => {
-                              e.stopPropagation()
-                              void deleteWallpaperItem(it.id)
-                            }}
-                            sx={{
-                              bgcolor: 'rgba(0,0,0,0.35)',
-                              color: '#fff',
-                              '&:hover': { bgcolor: 'rgba(0,0,0,0.55)' },
-                            }}
-                          >
-                            <DeleteRoundedIcon fontSize="inherit" />
-                          </IconButton>
-                        </Box>
-                      </Box>
-                    )
-                  })}
-                </Box>
-              ) : null}
-
-              <FormControlLabel
-                sx={{ m: 0 }}
-                control={
-                  <Switch
-                    checked={!!wallpaper?.enabled}
-                    disabled={wallpaperSaving || saving || recording || !wallpaper?.filePath}
-                    onChange={e => void applyWallpaperSettings({ enabled: e.target.checked })}
-                    inputProps={{ 'aria-label': '启用壁纸背景' }}
-                  />
-                }
-                label={wallpaper?.enabled ? '已启用' : '未启用'}
-              />
-
-              <Box>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                  透明度：{Math.round(((wallpaper?.opacity ?? 0.65) || 0) * 100)}%
-                </Typography>
-                <Slider
-                  value={Math.round(((wallpaper?.opacity ?? 0.65) || 0) * 100)}
-                  min={0}
-                  max={100}
-                  step={1}
-                  disabled={wallpaperSaving || saving || recording || !wallpaper?.filePath}
-                  onChange={(_, v) => {
-                    const val = typeof v === 'number' ? v : v[0] ?? 0
-                    onWallpaperPreviewChange(wallpaper ? { ...wallpaper, opacity: val / 100 } : wallpaper)
-                  }}
-                  onChangeCommitted={(_, v) => {
-                    const val = typeof v === 'number' ? v : v[0] ?? 0
-                    void applyWallpaperSettings({ opacity: val / 100 })
-                  }}
-                  aria-label="壁纸透明度"
-                />
-              </Box>
-
-              <Box>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                  模糊：{Math.round((wallpaper?.blur ?? 0) || 0)}px
-                </Typography>
-                <Slider
-                  value={Math.round((wallpaper?.blur ?? 0) || 0)}
-                  min={0}
-                  max={40}
-                  step={1}
-                  disabled={wallpaperSaving || saving || recording || !wallpaper?.filePath}
-                  onChange={(_, v) => {
-                    const val = typeof v === 'number' ? v : v[0] ?? 0
-                    onWallpaperPreviewChange(wallpaper ? { ...wallpaper, blur: val } : wallpaper)
-                  }}
-                  onChangeCommitted={(_, v) => {
-                    const val = typeof v === 'number' ? v : v[0] ?? 0
-                    void applyWallpaperSettings({ blur: val })
-                  }}
-                  aria-label="壁纸模糊程度"
-                />
-              </Box>
-
-              <Box>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                  顶部栏透明度（仅壁纸启用时生效）：{Math.round(((wallpaper?.titlebarOpacity ?? 0.62) || 0) * 100)}%
-                </Typography>
-                <Slider
-                  value={Math.round(((wallpaper?.titlebarOpacity ?? 0.62) || 0) * 100)}
-                  min={0}
-                  max={100}
-                  step={1}
-                  disabled={wallpaperSaving || saving || recording || !wallpaper?.filePath}
-                  onChange={(_, v) => {
-                    const val = typeof v === 'number' ? v : v[0] ?? 0
-                    onWallpaperPreviewChange(wallpaper ? { ...wallpaper, titlebarOpacity: val / 100 } : wallpaper)
-                  }}
-                  onChangeCommitted={(_, v) => {
-                    const val = typeof v === 'number' ? v : v[0] ?? 0
-                    void applyWallpaperSettings({ titlebarOpacity: val / 100 })
-                  }}
-                  aria-label="顶部栏透明度"
-                />
-              </Box>
-
-              <Box>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                  顶部栏磨砂（仅壁纸启用时生效）：{Math.round((wallpaper?.titlebarBlur ?? 12) || 0)}px
-                </Typography>
-                <Slider
-                  value={Math.round((wallpaper?.titlebarBlur ?? 12) || 0)}
-                  min={0}
-                  max={40}
-                  step={1}
-                  disabled={wallpaperSaving || saving || recording || !wallpaper?.filePath}
-                  onChange={(_, v) => {
-                    const val = typeof v === 'number' ? v : v[0] ?? 0
-                    onWallpaperPreviewChange(wallpaper ? { ...wallpaper, titlebarBlur: val } : wallpaper)
-                  }}
-                  onChangeCommitted={(_, v) => {
-                    const val = typeof v === 'number' ? v : v[0] ?? 0
-                    void applyWallpaperSettings({ titlebarBlur: val })
-                  }}
-                  aria-label="顶部栏磨砂程度"
-                />
-              </Box>
-            </Box>
-          </Stack>
-        ) : null}
-      </Box>
-
-      <Box role="tabpanel" hidden={tabIndex !== TAB_DATA} id="settings-tabpanel-2" aria-labelledby="settings-tab-2" sx={{ pt: 0.5 }}>
-        {tabIndex === TAB_DATA ? (
-          <Stack spacing={1.25}>
-            <Box sx={panelSx}>
-              <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                数据与插件位置
-              </Typography>
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                data: {dataDir || '-'}
-              </Typography>
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                plugins: {pluginsDir || '-'}
-              </Typography>
-              <Box sx={{ mt: 1, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                <Button size="small" variant="text" sx={hostButtonSx} onClick={openDataDir}>
-                  打开数据目录
-                </Button>
-                <Button size="small" variant="text" sx={hostButtonSx} onClick={openPluginsDir} disabled={!pluginsDir}>
-                  打开插件目录
-                </Button>
-              </Box>
-            </Box>
-          </Stack>
-        ) : null}
-      </Box>
-
-      <Box role="tabpanel" hidden={tabIndex !== TAB_PLUGINS} id="settings-tabpanel-3" aria-labelledby="settings-tab-3" sx={{ pt: 0.5 }}>
-        {tabIndex === TAB_PLUGINS ? (
-          <Stack spacing={1.25}>
-            <Box sx={theme => ({ ...panelSx(theme), display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 })}>
-              <Box>
-                <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                  插件管理
-                </Typography>
-                <Typography variant="caption" color="text.secondary">
-                  禁用后插件不会出现在主页，也不会启动后台（如有）。
-                </Typography>
-              </Box>
-              <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                <Button
-                  size="small"
-                  variant="text"
-                  sx={hostButtonSx}
-                  onClick={loadPluginManage}
-                  disabled={pluginManageLoading || !!pluginManageSavingId}
-                >
-                  刷新
-                </Button>
-              </Box>
-            </Box>
-
-            {pluginManageLoading ? (
-              <Box sx={theme => ({ ...noticeSx(theme), display: 'flex', alignItems: 'center', gap: 1 })}>
-                <CircularProgress size={16} />
-                <Typography variant="body2" color="text.secondary">
-                  加载插件列表中…
-                </Typography>
-              </Box>
-            ) : null}
-
-            <Stack spacing={1}>
-              {pluginManageList.map(p => {
-                const disabled = pluginManageDisabledIds.includes(p.id)
-                const busy = pluginManageSavingId === p.id
-                const icon = typeof p.icon === 'string' ? p.icon.trim() : ''
-                const safeIcon = icon && !icon.includes(':') ? '' : icon
-
-                return (
-                  <Box
-                    key={p.id}
-                    sx={theme => ({
-                      ...itemSx(theme),
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 1,
-                    })}
-                  >
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, flex: 1 }}>
-                      <Avatar
-                        variant="rounded"
-                        src={safeIcon && isDataImageUrl(safeIcon) ? safeIcon : undefined}
-                        sx={{ width: 32, height: 32, fontSize: 18, bgcolor: 'action.hover', color: 'text.primary' }}
-                      >
-                        {safeIcon && !isDataImageUrl(safeIcon) ? safeIcon : '📦'}
-                      </Avatar>
-                      <Box sx={{ minWidth: 0, flex: 1 }}>
-                        <Typography variant="body2" sx={{ fontWeight: 700 }} noWrap>
-                          {p.name}
-                        </Typography>
-                        <Typography
-                          variant="caption"
-                          color="text.secondary"
-                          sx={{ display: 'block', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' }}
-                          noWrap
-                        >
-                          {p.id} · v{p.version}
-                        </Typography>
-                        {p.description ? (
-                          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }} noWrap>
-                            {p.description}
-                          </Typography>
-                        ) : null}
-                      </Box>
-                    </Box>
-
-                    <Stack direction="column" spacing={0} sx={{ alignItems: 'flex-end' }}>
-                      <FormControlLabel
-                        sx={{ m: 0 }}
-                        control={
-                          <Switch
-                            size="small"
-                            checked={!disabled}
-                            disabled={busy || pluginManageLoading || !!pluginManageSavingId}
-                            onChange={e => void setPluginDisabled(p.id, !e.target.checked)}
-                            inputProps={{ 'aria-label': `启用插件 ${p.name}` }}
-                          />
-                        }
-                        label={disabled ? '已禁用' : '已启用'}
+                <Box sx={{ mt: 1, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+                  <FormControlLabel
+                    sx={{ m: 0 }}
+                    control={
+                      <Switch
+                        checked={autoStart.enabled}
+                        disabled={!autoStart.supported || autoStartSaving || saving || recording}
+                        onChange={e => void saveAutoStart(e.target.checked)}
+                        inputProps={{ 'aria-label': '开机自启' }}
                       />
-                    </Stack>
-                  </Box>
-                )
-              })}
-              {!pluginManageLoading && pluginManageList.length === 0 ? (
-                <Box sx={noticeSx}>
-                  <Typography variant="body2" color="text.secondary">
-                    未发现任何插件
+                    }
+                    label={autoStart.enabled ? '已开启' : '已关闭'}
+                  />
+                  <Typography variant="caption" color="text.secondary">
+                    {autoStart.supported ? '仅影响本机当前用户' : '不可用'}
                   </Typography>
                 </Box>
-              ) : null}
-            </Stack>
-          </Stack>
-        ) : null}
-      </Box>
+              </Box>
 
-      <Box
-        role="tabpanel"
-        hidden={tabIndex !== TAB_APP_REGISTRATION}
-        id="settings-tabpanel-4"
-        aria-labelledby="settings-tab-4"
-        sx={appRegistrationActive
-          ? { pt: 0.5, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }
-          : { pt: 0.5 }}
-      >
-        {tabIndex === TAB_APP_REGISTRATION ? (
-          <Box sx={theme => ({ ...panelSx(theme), flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' })}>
-            <AppRegistrationPanel
-              apps={registeredApps}
-              onAdd={onAddRegisteredApp}
-              onReplace={onReplaceRegisteredApp}
-              onRemove={onRemoveRegisteredApp}
-              onUpdate={onUpdateRegisteredApp}
-              editRequest={appRegistrationEditRequest}
-              onEditRequestHandled={onAppRegistrationEditRequestHandled}
-            />
-          </Box>
-        ) : null}
-      </Box>
-
-      <Box role="tabpanel" hidden={tabIndex !== TAB_SHORTCUT} id="settings-tabpanel-5" aria-labelledby="settings-tab-5" sx={{ pt: 0.5 }}>
-        {tabIndex === TAB_SHORTCUT ? (
-          <Stack spacing={1.25}>
-            <Box sx={panelSx}>
-              <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                唤醒窗口快捷键
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                保存后立即生效，并写入 {dataDir ? `${dataDir}/__app/app.json` : 'data/__app/app.json'} 的 wakeShortcut
-              </Typography>
-            </Box>
-
-            <Box sx={theme => ({ ...noticeSx(theme), display: 'flex', justifyContent: 'space-between', gap: 1 })}>
-              <Typography variant="caption" color="text.secondary">
-                当前
-              </Typography>
-              <Typography variant="caption" sx={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }}>
-                {current || '-'}
-              </Typography>
-            </Box>
-
-            <TextField
-              label="新的组合"
-              value={input}
-              onChange={e => setInput(e.target.value)}
-              placeholder="Ctrl+Alt+Space / Shift+Alt+KeyQ"
-              size="small"
-              autoComplete="off"
-              helperText="用 + 连接，修饰键在前，主键在最后（例如 Ctrl+Alt+Space）"
-              inputProps={{ readOnly: true, 'aria-readonly': true }}
-              sx={hostTextFieldSx}
-            />
-
-            <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-              <Button
-                variant={recording ? 'contained' : 'text'}
-                sx={hostButtonSx}
-                color={recording ? 'warning' : 'primary'}
-                disabled={saving || recordingPresetIndex != null || webviewSaving || modeShortcutRecording || modeShortcutSaving}
-                onClick={() => setRecording(v => !v)}
-              >
-                {recording ? '录制中…' : '开始录制'}
-              </Button>
-              <Button
-                variant="text"
-                sx={hostButtonSx}
-                disabled={saving || recordingPresetIndex != null || webviewSaving || modeShortcutRecording || modeShortcutSaving}
-                onClick={() => save(DEFAULT_WAKE_SHORTCUT)}
-              >
-                恢复默认
-              </Button>
-              <Button
-                variant="text"
-                sx={hostButtonSx}
-                disabled={saving || recordingPresetIndex != null || webviewSaving || modeShortcutRecording || modeShortcutSaving}
-                onClick={() => save('alt+Space')}
-              >
-                预设 Alt+Space（Windows）
-              </Button>
-              <Button
-                variant="text"
-                sx={hostButtonSx}
-                disabled={saving || recordingPresetIndex != null || webviewSaving || modeShortcutRecording || modeShortcutSaving}
-                onClick={() => save('control+alt+KeyQ')}
-              >
-                预设 Ctrl+Alt+Q
-              </Button>
-              <Button
-                variant="text"
-                sx={hostButtonSx}
-                disabled={saving || recordingPresetIndex != null || webviewSaving || modeShortcutRecording || modeShortcutSaving}
-                onClick={() => save('control+alt+KeyW')}
-              >
-                预设 Ctrl+Alt+W
-              </Button>
-            </Stack>
-
-            <Box sx={noticeSx}>
-              <Typography variant="caption" color={recording ? 'warning.main' : 'text.secondary'}>
-                {recordHint}
-              </Typography>
-            </Box>
-
-            <Box sx={panelSx}>
-              <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                主窗口模式切换快捷键
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                按下后会在三种“主窗口模式”之间循环切换，并弹出小提醒。
-              </Typography>
-            </Box>
-
-            <Box sx={theme => ({ ...noticeSx(theme), display: 'flex', justifyContent: 'space-between', gap: 1 })}>
-              <Typography variant="caption" color="text.secondary">
-                当前
-              </Typography>
-              <Typography variant="caption" sx={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }}>
-                {modeShortcutCurrent || '-'}
-              </Typography>
-            </Box>
-
-            <TextField
-              label="新的组合"
-              value={modeShortcutInput}
-              onChange={e => setModeShortcutInput(e.target.value)}
-              placeholder="点击“开始录制”"
-              size="small"
-              autoComplete="off"
-              helperText="录制后会立即生效（用于循环切换主窗口模式）"
-              inputProps={{ readOnly: true, 'aria-readonly': true }}
-              sx={hostTextFieldSx}
-            />
-
-            <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-              <Button
-                variant={modeShortcutRecording ? 'contained' : 'text'}
-                sx={hostButtonSx}
-                color={modeShortcutRecording ? 'warning' : 'primary'}
-                disabled={modeShortcutSaving || saving || recording || recordingPresetIndex != null || webviewSaving}
-                onClick={() => setModeShortcutRecording(v => !v)}
-              >
-                {modeShortcutRecording ? '录制中…' : '开始录制'}
-              </Button>
-              <Button
-                variant="text"
-                sx={hostButtonSx}
-                disabled={modeShortcutSaving || saving || recording || recordingPresetIndex != null || webviewSaving}
-                onClick={() => saveMainWindowModeShortcut('')}
-              >
-                清除/关闭
-              </Button>
-            </Stack>
-
-            <Box sx={noticeSx}>
-              <Typography variant="caption" color={modeShortcutRecording ? 'warning.main' : 'text.secondary'}>
-                {modeShortcutHint}
-              </Typography>
-            </Box>
-          </Stack>
-        ) : null}
-      </Box>
-
-      <Box role="tabpanel" hidden={tabIndex !== TAB_WEBVIEW} id="settings-tabpanel-6" aria-labelledby="settings-tab-6" sx={{ pt: 0.5 }}>
-        {tabIndex === TAB_WEBVIEW ? (
-          <Stack spacing={1.25}>
-            <Box sx={panelSx}>
-              <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                WebView（浏览）
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                配置写入 {dataDir ? `${dataDir}/__app/app.json` : 'data/__app/app.json'} 的 webview.video（快捷键仅在浏览窗口内生效）
-              </Typography>
-            </Box>
-
-            <Box sx={theme => ({ ...panelSx(theme), display: 'flex', flexDirection: 'column', gap: 1 })}>
-              <Box>
+              <Box sx={panelSx}>
                 <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                  视频默认倍速
+                  启动时检查宿主更新
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
-                  当前：{`${clampRate(webview?.video.defaultRate ?? 1)}x`}（范围 0.25 ~ {MAX_VIDEO_RATE}）
+                  开启后每次启动 Fast Window 都会读取远程清单；如果发现新宿主版本，会在顶部栏显示一次“新版本可用”提示，点击提示即可在本次运行中隐藏。
                 </Typography>
-                <Slider
-                  aria-label="视频默认倍速"
-                  value={clampRate(webview?.video.defaultRate ?? 1)}
-                  min={0.25}
-                  max={MAX_VIDEO_RATE}
-                  step={0.25}
-                  valueLabelDisplay="auto"
-                  disabled={!webview || webviewSaving || saving || recording || recordingPresetIndex != null}
-                  onChange={(_, next) => {
-                    const v = Array.isArray(next) ? next[0] : next
-                    setWebview(prev => (prev ? { ...prev, video: { ...prev.video, defaultRate: clampRate(Number(v)) } } : prev))
-                  }}
-                />
+                <Box sx={{ mt: 1, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+                  <FormControlLabel
+                    sx={{ m: 0 }}
+                    control={
+                      <Switch
+                        checked={hostAutoUpdateCheckEnabled}
+                        disabled={hostAutoUpdateCheckSaving || saving || recording}
+                        onChange={e => void saveHostAutoUpdateCheckEnabled(e.target.checked)}
+                        inputProps={{ 'aria-label': '启动时检查宿主更新' }}
+                      />
+                    }
+                    label={hostAutoUpdateCheckEnabled ? '已开启' : '已关闭'}
+                  />
+                  <Typography variant="caption" color="text.secondary">
+                    只提示，不自动安装
+                  </Typography>
+                </Box>
               </Box>
 
-              <Typography variant="caption" color="text.secondary">
-                倍速预设与快捷键映射（允许不带修饰键；在输入框/可编辑区域内不会抢按键）
-              </Typography>
+              <HostCliControlPanel panelSx={panelSx} />
 
-              <Stack spacing={1}>
-                {(webview?.video.presets || []).map((p, idx) => {
-                  const rowBusy = recordingPresetIndex === idx
-                  return (
-                    <Box
-                      key={`${idx}-${p.label}-${p.rate}`}
-                      sx={theme => ({
-                        ...itemSx(theme),
-                        display: 'grid',
-                        gridTemplateColumns: '1fr 120px 1fr auto auto auto',
-                        gap: 1,
-                        alignItems: 'center',
-                      })}
-                    >
-                      <TextField
-                        label="名称"
-                        size="small"
-                        value={p.label}
-                        onChange={e => {
-                          const label = e.target.value
-                          setWebview(prev => {
-                            if (!prev) return prev
-                            const next = prev.video.presets.map((it, i) => (i === idx ? { ...it, label } : it))
-                            return { ...prev, video: { ...prev.video, presets: next } }
-                          })
-                        }}
-                        inputProps={{ 'aria-label': `倍速预设名称 ${idx + 1}` }}
-                        disabled={!webview || webviewSaving || saving || recording || recordingPresetIndex != null}
-                        sx={hostTextFieldSx}
-                      />
+              <Box sx={panelSx}>
+                <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                  主窗口模式
+                </Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'pre-line' }}>
+                  默认模式：主窗口失焦后自动隐藏
+                  {'\n'}窗口模式：主窗口失焦不隐藏，只会被其它窗口盖住
+                  {'\n'}置顶模式：主窗口失焦不隐藏，并保持在最上层
+                </Typography>
 
-                      <TextField
-                        label="倍速"
-                        type="number"
-                        size="small"
-                        value={p.rate}
-                        onChange={e => {
-                          const rate = Number.parseFloat(e.target.value)
-                          if (!Number.isFinite(rate)) return
-                          setWebview(prev => {
-                            if (!prev) return prev
-                            const next = prev.video.presets.map((it, i) => (i === idx ? { ...it, rate } : it))
-                            return { ...prev, video: { ...prev.video, presets: next } }
-                          })
-                        }}
-                        inputProps={{ min: 0.25, max: MAX_VIDEO_RATE, step: 0.25, 'aria-label': `倍速预设倍速 ${idx + 1}` }}
-                        disabled={!webview || webviewSaving || saving || recording || recordingPresetIndex != null}
-                        sx={hostTextFieldSx}
-                      />
-
-                      <TextField
-                        label="快捷键（只读）"
-                        size="small"
-                        value={p.shortcut || ''}
-                        placeholder="点击右侧录制"
-                        inputProps={{ readOnly: true, 'aria-readonly': true }}
-                        disabled={!webview || webviewSaving || saving || recording || recordingPresetIndex != null}
-                        sx={hostTextFieldSx}
-                      />
-
-                      <Button
-                        size="small"
-                        variant={rowBusy ? 'contained' : 'text'}
-                        sx={hostButtonSx}
-                        color={rowBusy ? 'warning' : 'primary'}
-                        disabled={!webview || webviewSaving || saving || recording || (recordingPresetIndex != null && !rowBusy)}
-                        onClick={() => setRecordingPresetIndex(v => (v === idx ? null : idx))}
-                        startIcon={rowBusy ? <StopRoundedIcon fontSize="small" /> : <FiberManualRecordRoundedIcon fontSize="small" />}
-                      >
-                        {rowBusy ? '录制中…' : '录制'}
-                      </Button>
-
-                      <IconButton
-                        aria-label="清除快捷键"
-                        size="small"
-                        disabled={!webview || webviewSaving || saving || recording || recordingPresetIndex != null}
-                        onClick={() => {
-                          setWebview(prev => {
-                            if (!prev) return prev
-                            const next = prev.video.presets.map((it, i) => (i === idx ? { ...it, shortcut: null } : it))
-                            return { ...prev, video: { ...prev.video, presets: next } }
-                          })
-                        }}
-                      >
-                        <BackspaceRoundedIcon fontSize="small" />
-                      </IconButton>
-
-                      <IconButton
-                        aria-label="删除预设"
-                        size="small"
-                        disabled={!webview || webviewSaving || saving || recording || recordingPresetIndex != null}
-                        onClick={() => {
-                          setWebview(prev => {
-                            if (!prev) return prev
-                            const next = prev.video.presets.filter((_, i) => i !== idx)
-                            return { ...prev, video: { ...prev.video, presets: next } }
-                          })
-                        }}
-                      >
-                        <DeleteRoundedIcon fontSize="small" />
-                      </IconButton>
-                    </Box>
-                  )
-                })}
-              </Stack>
-
-              <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-                <Button
-                  size="small"
-                  variant="text"
-                  sx={hostButtonSx}
-                  disabled={!webview || webviewSaving || saving || recording || recordingPresetIndex != null}
-                  onClick={() => {
-                    setWebview(prev => {
-                      if (!prev) return prev
-                      const next = prev.video.presets.concat([{ label: '新预设', rate: 2, shortcut: null }])
-                      return { ...prev, video: { ...prev.video, presets: next } }
-                    })
-                  }}
-                >
-                  添加预设
-                </Button>
-                <Button
-                  size="small"
-                  variant="contained"
-                  sx={hostButtonSx}
-                  disabled={!webview || webviewSaving || saving || recording || recordingPresetIndex != null}
-                  onClick={() => webview && saveWebview(webview)}
-                >
-                  保存 WebView 设置
-                </Button>
-              </Stack>
-
-              <Typography variant="caption" color={recordingPresetIndex != null ? 'warning.main' : 'text.secondary'}>
-                {recordingPresetIndex != null ? '录制中…按下组合键（ESC 取消）。' : '提示：快捷键会在浏览窗口里即时生效。'}
-              </Typography>
-            </Box>
-          </Stack>
-        ) : null}
-      </Box>
-
-      <Box role="tabpanel" hidden={tabIndex !== TAB_ABOUT} id="settings-tabpanel-7" aria-labelledby="settings-tab-7" sx={{ pt: 0.5 }}>
-        {tabIndex === TAB_ABOUT ? (
-          <Stack spacing={1.25}>
-            <Box sx={panelSx}>
-              <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                关于
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                Fast Window · 开源项目
-              </Typography>
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-                版本：{appVersion || '未知'}
-              </Typography>
-              <Box sx={{ mt: 1, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                <Button size="small" variant="text" sx={hostButtonSx} onClick={openProjectGithub}>
-                  打开 GitHub
-                </Button>
+                <Box sx={{ mt: 1 }}>
+                  <ToggleButtonGroup
+                    exclusive
+                    value={mainWindowMode}
+                    onChange={(_, next) => {
+                      if (!next || next === mainWindowMode) return
+                      void saveMainWindowMode(next as MainWindowFocusMode)
+                    }}
+                    aria-label="主窗口模式"
+                    size="small"
+                    disabled={mainWindowModeSaving || saving || recording || modeShortcutRecording}
+                    sx={hostToggleGroupSx}
+                  >
+                    <ToggleButton value="autoHide" aria-label="默认模式">
+                      默认模式
+                    </ToggleButton>
+                    <ToggleButton value="normal" aria-label="窗口模式">
+                      窗口模式
+                    </ToggleButton>
+                    <ToggleButton value="alwaysOnTop" aria-label="置顶模式">
+                      置顶模式
+                    </ToggleButton>
+                  </ToggleButtonGroup>
+                </Box>
               </Box>
-            </Box>
-            <HostUpdatePanel currentVersion={appVersion} panelSx={panelSx} />
-          </Stack>
-        ) : null}
-      </Box>
-      {IS_HOST_DEV_PROFILE ? (
-        <Box role="tabpanel" hidden={tabIndex !== TAB_DEV} id="settings-tabpanel-8" aria-labelledby="settings-tab-8" sx={{ pt: 0.5 }}>
-          {tabIndex === TAB_DEV ? <HostDevToolsPanel panelSx={panelSx} /> : null}
+            </Stack>
+          ) : null}
         </Box>
-      ) : null}
+
+        <Box role="tabpanel" hidden={tabIndex !== TAB_APPEARANCE} id="settings-tabpanel-1" aria-labelledby="settings-tab-1" sx={{ pt: 0.5 }}>
+          {tabIndex === TAB_APPEARANCE ? (
+            <SettingsAppearanceTab
+              panelSx={panelSx}
+              wallpaper={wallpaper}
+              wallpaperBaseUrl={wallpaperBaseUrl}
+              wallpaperView={wallpaperView}
+              wallpaperViewOpen={wallpaperViewOpen}
+              targetAspect={targetAspect}
+              busy={wallpaperSaving || saving || recording}
+              onChooseWallpaperImage={() => void chooseWallpaperImage()}
+              onOpenWallpaperView={() => setWallpaperViewOpen(true)}
+              onCloseWallpaperView={() => setWallpaperViewOpen(false)}
+              onSaveWallpaperView={v => void saveWallpaperView(v)}
+              onSelectWallpaper={id => void setActiveWallpaper(id)}
+              onDeleteWallpaper={id => void deleteWallpaperItem(id)}
+              onPreviewChange={onWallpaperPreviewChange}
+              onApplySettings={next => void applyWallpaperSettings(next)}
+            />
+          ) : null}
+        </Box>
+
+        <Box role="tabpanel" hidden={tabIndex !== TAB_DATA} id="settings-tabpanel-2" aria-labelledby="settings-tab-2" sx={{ pt: 0.5 }}>
+          {tabIndex === TAB_DATA ? (
+            <Stack spacing={1.25}>
+              <Box sx={panelSx}>
+                <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                  数据与插件位置
+                </Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                  data: {dataDir || '-'}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                  plugins: {pluginsDir || '-'}
+                </Typography>
+                <Box sx={{ mt: 1, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                  <Button size="small" variant="text" sx={hostButtonSx} onClick={() => void openDataDir()}>
+                    打开数据目录
+                  </Button>
+                  <Button size="small" variant="text" sx={hostButtonSx} onClick={() => void openPluginsDir()} disabled={!pluginsDir}>
+                    打开插件目录
+                  </Button>
+                </Box>
+              </Box>
+            </Stack>
+          ) : null}
+        </Box>
+
+        <Box role="tabpanel" hidden={tabIndex !== TAB_PLUGINS} id="settings-tabpanel-3" aria-labelledby="settings-tab-3" sx={{ pt: 0.5 }}>
+          {tabIndex === TAB_PLUGINS ? (
+            <SettingsPluginsTab
+              panelSx={panelSx}
+              itemSx={itemSx}
+              noticeSx={noticeSx}
+              plugins={pluginManageList}
+              disabledIds={pluginManageDisabledIds}
+              loading={pluginManageLoading}
+              savingId={pluginManageSavingId}
+              onRefresh={() => void loadPluginManage()}
+              onToggleDisabled={(id, disabled) => void setPluginDisabled(id, disabled)}
+            />
+          ) : null}
+        </Box>
+
+        <Box
+          role="tabpanel"
+          hidden={tabIndex !== TAB_APP_REGISTRATION}
+          id="settings-tabpanel-4"
+          aria-labelledby="settings-tab-4"
+          sx={appRegistrationActive
+            ? { pt: 0.5, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }
+            : { pt: 0.5 }}
+        >
+          {tabIndex === TAB_APP_REGISTRATION ? (
+            <Box sx={theme => ({ ...panelSx(theme), flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' })}>
+              <AppRegistrationPanel
+                apps={registeredApps}
+                onAdd={onAddRegisteredApp}
+                onReplace={onReplaceRegisteredApp}
+                onRemove={onRemoveRegisteredApp}
+                onUpdate={onUpdateRegisteredApp}
+                editRequest={appRegistrationEditRequest}
+                onEditRequestHandled={onAppRegistrationEditRequestHandled}
+              />
+            </Box>
+          ) : null}
+        </Box>
+
+        <Box role="tabpanel" hidden={tabIndex !== TAB_SHORTCUT} id="settings-tabpanel-5" aria-labelledby="settings-tab-5" sx={{ pt: 0.5 }}>
+          {tabIndex === TAB_SHORTCUT ? (
+            <SettingsShortcutTab
+              panelSx={panelSx}
+              noticeSx={noticeSx}
+              dataDir={dataDir}
+              current={current}
+              input={input}
+              recording={recording}
+              recordHint={recordHint}
+              wakeDisabled={saving || recordingPresetIndex != null || webviewSaving || modeShortcutRecording || modeShortcutSaving}
+              modeShortcutCurrent={modeShortcutCurrent}
+              modeShortcutInput={modeShortcutInput}
+              modeShortcutRecording={modeShortcutRecording}
+              modeShortcutHint={modeShortcutHint}
+              modeDisabled={modeShortcutSaving || saving || recording || recordingPresetIndex != null || webviewSaving}
+              onInputChange={setInput}
+              onToggleRecording={() => setRecording(v => !v)}
+              onSaveWakeShortcut={shot => void save(shot)}
+              onModeInputChange={setModeShortcutInput}
+              onToggleModeRecording={() => setModeShortcutRecording(v => !v)}
+              onSaveModeShortcut={shot => void saveMainWindowModeShortcut(shot)}
+            />
+          ) : null}
+        </Box>
+
+        <Box role="tabpanel" hidden={tabIndex !== TAB_WEBVIEW} id="settings-tabpanel-6" aria-labelledby="settings-tab-6" sx={{ pt: 0.5 }}>
+          {tabIndex === TAB_WEBVIEW ? (
+            <SettingsWebviewTab
+              panelSx={panelSx}
+              itemSx={itemSx}
+              dataDir={dataDir}
+              webview={webview}
+              busy={webviewSaving || saving || recording}
+              recordingPresetIndex={recordingPresetIndex}
+              onChangeWebview={updater => setWebview(prev => (prev ? updater(prev) : prev))}
+              onToggleRecordPreset={idx => setRecordingPresetIndex(v => (v === idx ? null : idx))}
+              onSaveWebview={next => void saveWebview(next)}
+            />
+          ) : null}
+        </Box>
+
+        <Box role="tabpanel" hidden={tabIndex !== TAB_ABOUT} id="settings-tabpanel-7" aria-labelledby="settings-tab-7" sx={{ pt: 0.5 }}>
+          {tabIndex === TAB_ABOUT ? (
+            <Stack spacing={1.25}>
+              <Box sx={panelSx}>
+                <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                  关于
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  Fast Window · 开源项目
+                </Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                  版本：{appVersion || '未知'}
+                </Typography>
+                <Box sx={{ mt: 1, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                  <Button size="small" variant="text" sx={hostButtonSx} onClick={() => void openProjectGithub()}>
+                    打开 GitHub
+                  </Button>
+                </Box>
+              </Box>
+              <HostUpdatePanel currentVersion={appVersion} panelSx={panelSx} />
+            </Stack>
+          ) : null}
+        </Box>
+
+        {IS_HOST_DEV_PROFILE ? (
+          <Box role="tabpanel" hidden={tabIndex !== TAB_DEV} id="settings-tabpanel-8" aria-labelledby="settings-tab-8" sx={{ pt: 0.5 }}>
+            {tabIndex === TAB_DEV ? <HostDevToolsPanel panelSx={panelSx} /> : null}
+          </Box>
+        ) : null}
       </Box>
     </Box>
   )

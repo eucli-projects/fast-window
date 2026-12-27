@@ -10,12 +10,12 @@
  */
 import path from 'node:path'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   createSession,
   reserveLoopbackPort,
   waitForCondition,
-} from '../../common/localinst/index.mjs'
+} from '../../common/node-cdp/index.mjs'
 import {
   attachPageTarget,
   bodyText,
@@ -30,7 +30,7 @@ import {
   setInputByAriaLabel,
   waitForExpression,
   waitForPageTarget,
-} from '../lib/cdp.mjs'
+} from '../../common/host-harness/cdp.mjs'
 import {
   VerificationError,
   assertNodeModules,
@@ -39,10 +39,22 @@ import {
   formatDuration,
   pass,
   writeEvidence,
-} from '../lib/runtime.mjs'
+} from '../../common/host-harness/runtime.mjs'
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url)
-const SEARCH_LABEL = '搜索应用或插件'
+export const SEARCH_LABEL = '搜索应用或插件'
+
+export function parseArgs(argv = []) {
+  const options = { help: false }
+  for (const token of argv) {
+    if (token === '-h' || token === '--help') {
+      options.help = true
+      continue
+    }
+    throw new VerificationError(`未知参数：${token}`)
+  }
+  return options
+}
 
 async function fetchMetadata(baseUrl, harness) {
   return waitForCondition(
@@ -296,7 +308,23 @@ async function runVerification(startedAt) {
   }
 }
 
-runVerification(Date.now()).catch((error) => {
-  fail('verify-ui-light', error)
-  process.exitCode = 1
-})
+const isDirectRun = process.argv[1] !== undefined
+  && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url
+
+if (isDirectRun) {
+  let options
+  try {
+    options = parseArgs(process.argv.slice(2))
+  } catch (error) {
+    fail('verify-ui-light', error)
+    process.exitCode = 2
+  }
+  if (options?.help) {
+    console.log('用法：node run.mjs [-h|--help]')
+  } else if (options) {
+    runVerification(Date.now()).catch((error) => {
+      fail('verify-ui-light', error)
+      process.exitCode = 1
+    })
+  }
+}

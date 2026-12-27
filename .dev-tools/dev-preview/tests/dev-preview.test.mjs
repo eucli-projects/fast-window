@@ -14,9 +14,9 @@ import {
   processTree,
   terminateProcessTree,
   visibleHostWindowsForPids,
-} from '../../common/localinst/index.mjs'
+} from '../../common/node-cdp/index.mjs'
 import { MARKER_FILE, presetIds } from '../../eucli-testdata/lib/catalog.mjs'
-import { resolveBinaryPaths } from '../../general-verification-tools/lib/host-binary.mjs'
+import { resolveBinaryPaths } from '../../common/host-harness/host-binary.mjs'
 import { CliUsageError, DEFAULT_PRESET, PRESETS, parseArgs } from '../args.mjs'
 import { buildCleanLaunchEnv } from '../runner.mjs'
 import { restoreSchemaDir, snapshotSchemaDir, withSchemaGuard } from '../schema-guard.mjs'

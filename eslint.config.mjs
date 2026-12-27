@@ -118,6 +118,17 @@ export default tseslint.config(
   ...tseslint.configs.recommended.map(config => ({ ...config, files: SOURCE_FILES })),
   {
     files: SOURCE_FILES,
+    languageOptions: {
+      parserOptions: {
+        projectService: {
+          allowDefaultProject: [
+            'src/contracts/governanceProbe.ts',
+            'src/host/governanceProbe.ts',
+          ],
+        },
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
     linterOptions: {
       // 存量代码中的 disable 注释针对的是本配置未启用的规则，
       // 不报告未使用的 disable 指令，避免与治理无关的噪声。
@@ -127,6 +138,7 @@ export default tseslint.config(
       // 存量组件的历史写法大量使用 any；收敛 any 不属于本阶段治理范围，
       // 先关闭该风格规则，避免把真实缺陷淹没在类型噪声里。
       '@typescript-eslint/no-explicit-any': 'off',
+      '@typescript-eslint/no-floating-promises': 'error',
       '@typescript-eslint/no-unused-vars': [
         'error',
         {
@@ -135,7 +147,7 @@ export default tseslint.config(
           caughtErrorsIgnorePattern: '^_',
         },
       ],
-      'no-empty': 'error',
+      'no-empty': ['error', { allowEmptyCatch: false }],
       'max-depth': ['error', 4],
       'complexity': ['error', 20],
     },

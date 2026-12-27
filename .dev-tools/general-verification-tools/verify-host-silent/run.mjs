@@ -15,11 +15,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { spawnSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   createSession,
   reserveLoopbackPorts,
-} from '../../common/localinst/index.mjs'
+} from '../../common/node-cdp/index.mjs'
 import {
   attachPageTarget,
   collectDiagnostics,
@@ -27,7 +27,7 @@ import {
   listPageTargets,
   sleep,
   waitForExpression,
-} from '../lib/cdp.mjs'
+} from '../../common/host-harness/cdp.mjs'
 import {
   listProcesses,
   listVisibleTopLevelWindows,
@@ -35,8 +35,8 @@ import {
   processesMentioning,
   visibleHostWindowsForPids,
   waitForPortClosed,
-} from '../lib/process-probe.mjs'
-import { ensureHostBinaries } from '../lib/host-binary.mjs'
+} from '../../common/host-harness/process-probe.mjs'
+import { ensureHostBinaries } from '../../common/host-harness/host-binary.mjs'
 import {
   VerificationError,
   assertNodeModules,
@@ -45,23 +45,39 @@ import {
   formatDuration,
   pass,
   writeEvidence,
-} from '../lib/runtime.mjs'
+} from '../../common/host-harness/runtime.mjs'
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url)
 const SKIP_BUILD_FLAG = '--skip-build'
 
-function normalizePath(value) {
+export function normalizePath(value) {
   return path.resolve(String(value || '')).replaceAll('\\', '/').toLowerCase()
 }
 
-function normalizeText(value) {
+export function normalizeText(value) {
   return String(value || '').replaceAll('\\', '/').toLowerCase()
 }
 
-function isWithin(parent, child) {
+export function isWithin(parent, child) {
   const base = normalizePath(parent)
   const target = normalizePath(child)
   return target === base || target.startsWith(`${base}/`)
+}
+
+export function parseArgs(argv = []) {
+  const options = { skipBuild: false, help: false }
+  for (const token of argv) {
+    if (token === SKIP_BUILD_FLAG) {
+      options.skipBuild = true
+      continue
+    }
+    if (token === '-h' || token === '--help') {
+      options.help = true
+      continue
+    }
+    throw new VerificationError(`未知参数：${token}`)
+  }
+  return options
 }
 
 async function waitFor(check, { timeoutMs = 15_000, intervalMs = 200, description = '条件' } = {}) {
@@ -135,15 +151,14 @@ function readFileOrNull(filePath) {
   }
 }
 
-function sameBytes(left, right) {
+export function sameBytes(left, right) {
   return left !== null && right !== null && left.equals(right)
 }
 
-async function runVerification(startedAt) {
+async function runVerification(startedAt, options = { skipBuild: false }) {
   const repoRoot = assertRepoRoot(path.dirname(SCRIPT_PATH))
   assertNodeModules(repoRoot)
-  const skipBuild = process.argv.includes(SKIP_BUILD_FLAG)
-  const binaries = ensureHostBinaries(repoRoot, { skipBuild })
+  const binaries = ensureHostBinaries(repoRoot, { skipBuild: options.skipBuild })
   console.log(`[verify-host-silent] 仓库根：${repoRoot}`)
   console.log(`[verify-host-silent] 宿主：${binaries.fastWindowExe}`)
   console.log(`[verify-host-silent] fwin：${binaries.fwDevExe}`)
@@ -516,7 +531,23 @@ async function runVerification(startedAt) {
   }
 }
 
-runVerification(Date.now()).catch((error) => {
-  fail('verify-host-silent', error)
-  process.exitCode = 1
-})
+const isDirectRun = process.argv[1] !== undefined
+  && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url
+
+if (isDirectRun) {
+  let options
+  try {
+    options = parseArgs(process.argv.slice(2))
+  } catch (error) {
+    fail('verify-host-silent', error)
+    process.exitCode = 2
+  }
+  if (options?.help) {
+    console.log('用法：node run.mjs [--skip-build] [-h|--help]')
+  } else if (options) {
+    runVerification(Date.now(), options).catch((error) => {
+      fail('verify-host-silent', error)
+      process.exitCode = 1
+    })
+  }
+}
