@@ -39,7 +39,7 @@
 
 ## 仓内自隔离验证
 
-自动化验证不再依赖外部租约守护进程，统一由仓内零依赖实例底座 `.dev-tools/common/localinst/` 管理临时会话、动态端口、哨兵用户主目录与进程树回收：
+自动化验证不再依赖外部租约守护进程，统一由仓内零依赖实例底座（Go 底座 `.dev-tools/common/localinst/` 与 Node/CDP 宿主底座 `.dev-tools/common/node-cdp/`）管理临时会话、动态端口、哨兵用户主目录与进程树回收：
 
 - `scripts/dev-web-harness.mjs`：通过 CLI / 环境变量（`--port` / `FAST_WINDOW_DEV_SERVER_PORT`、`FAST_WINDOW_VITE_CACHE_DIR`）以浏览器直连适配层拉起 Vite；
 - `scripts/launch-host-silent.mjs`：把 `fast-window.exe` 复制到隔离临时目录后，通过 `--instance`、`--data-dir`、`--dev-console-port`、`--cdp-port` 静默启动宿主，并注入毒化 `WEBVIEW2_USER_DATA_FOLDER` 验证宿主按窗口隔离；

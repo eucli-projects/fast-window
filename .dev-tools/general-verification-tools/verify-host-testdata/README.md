@@ -45,7 +45,7 @@ node .dev-tools/general-verification-tools/verify-host-testdata/run.mjs --skip-b
 
 ## 隔离机制
 
-- 由 `.dev-tools/common/localinst/` 管理临时会话与哨兵主目录，通过 `scripts/launch-host-silent.mjs` 把宿主二进制复制到临时 `host-app/` 并以 CLI 参数启动，`dataDir`、`webview2/` 与注册表全部落在会话隔离数据目录；
+- 由 `.dev-tools/common/node-cdp/` 管理临时会话与哨兵主目录，通过 `scripts/launch-host-silent.mjs` 把宿主二进制复制到临时 `host-app/` 并以 CLI 参数启动，`dataDir`、`webview2/` 与注册表全部落在会话隔离数据目录；
 - 生成器只接受隔离会话目录作为输出，路径防线会拒绝任何源码树或系统目录；
 - 追加发生在宿主运行期间，但只写生成器负责的宿主配置键、登记表与 `apps/` 包目录，已存在内容一律保留。
 

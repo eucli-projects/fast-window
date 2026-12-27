@@ -48,7 +48,7 @@ node .dev-tools/general-verification-tools/verify-ui-property/run.mjs --seed 202
 
 ## 隔离与零污染
 
-- 由 `.dev-tools/common/localinst/` 分配动态回环端口与隔离会话，直接托管 `scripts/dev-web-harness.mjs`，浏览器直连适配层只在会话进程内生效；
+- 由 `.dev-tools/common/node-cdp/` 分配动态回环端口与隔离会话，直接托管 `scripts/dev-web-harness.mjs`，浏览器直连适配层只在会话进程内生效；
 - Vite 依赖预构建缓存改道会话临时目录，浏览器使用会话内的独立用户数据目录与自选调试端口；
 - 运行前后校验 `git status --porcelain` 与哨兵用户主目录零越界写入；
 - 会话回收后核验 Vite 端口关闭与残留进程清零。

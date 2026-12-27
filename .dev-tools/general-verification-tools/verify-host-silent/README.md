@@ -41,7 +41,7 @@ node .dev-tools/general-verification-tools/verify-host-silent/run.mjs --skip-bui
 
 ## 隔离机制
 
-- 由 `.dev-tools/common/localinst/` 分配动态回环端口（`cdp` 与 `dev_console`）、独立临时/数据目录与哨兵主目录，无需外部租约守护进程；
+- 由 `.dev-tools/common/node-cdp/` 分配动态回环端口（`cdp` 与 `dev_console`）、独立临时/数据目录与哨兵主目录，无需外部租约守护进程；
 - `scripts/launch-host-silent.mjs` 把二进制复制到会话 `temp/host-app/`，通过 `--instance` / `--data-dir` / `--dev-console-port` / `--cdp-port` 以 `FAST_WINDOW_HOST_PROFILE=dev` 静默启动宿主，并注入毒化 `WEBVIEW2_USER_DATA_FOLDER` 验证宿主按窗口隔离；
 - 隔离实例不会注册全局热键、不改开机自启、不弹窗，只保留带实例标识的托盘；
 - 结束后校验监听端口关闭、进程树退净、哨兵主目录全空与源码工作区零改动。
