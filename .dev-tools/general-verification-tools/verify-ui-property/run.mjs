@@ -11,12 +11,12 @@
  */
 import path from 'node:path'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   createSession,
   reserveLoopbackPort,
   waitForCondition,
-} from '../../common/localinst/index.mjs'
+} from '../../common/node-cdp/index.mjs'
 import {
   attachPageTarget,
   clickByAriaLabel,
@@ -31,7 +31,7 @@ import {
   sleep,
   waitForExpression,
   waitForPageTarget,
-} from '../lib/cdp.mjs'
+} from '../../common/host-harness/cdp.mjs'
 import {
   VerificationError,
   assertNodeModules,
@@ -40,7 +40,7 @@ import {
   formatDuration,
   pass,
   writeEvidence,
-} from '../lib/runtime.mjs'
+} from '../../common/host-harness/runtime.mjs'
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url)
 const SEARCH_LABEL = '搜索应用或插件'
@@ -92,7 +92,7 @@ function parseIntegerOption(raw, { name, min, max }) {
   return value
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const options = { seed: DEFAULT_SEED, steps: DEFAULT_STEPS, help: false }
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index]
@@ -119,7 +119,7 @@ function parseArgs(argv) {
 }
 
 /** 确定性伪随机源：同一个种子在任何机器上都生成同一条动作序列。 */
-function mulberry32(seed) {
+export function mulberry32(seed) {
   let state = seed >>> 0
   return () => {
     state = (state + 0x6d2b79f5) | 0
@@ -130,12 +130,12 @@ function mulberry32(seed) {
   }
 }
 
-function pick(list, random) {
+export function pick(list, random) {
   if (list.length === 0) throw new VerificationError('探索动作在空候选集合上取随机项')
   return list[Math.floor(random() * list.length) % list.length]
 }
 
-function weightedPick(entries, random) {
+export function weightedPick(entries, random) {
   const total = entries.reduce((sum, entry) => sum + entry.weight, 0)
   let cursor = random() * total
   for (const entry of entries) {
@@ -671,7 +671,12 @@ async function main() {
   await runVerification(Date.now(), options)
 }
 
-main().catch((error) => {
-  fail('verify-ui-property', error)
-  process.exitCode = 1
-})
+const isDirectRun = process.argv[1] !== undefined
+  && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url
+
+if (isDirectRun) {
+  main().catch((error) => {
+    fail('verify-ui-property', error)
+    process.exitCode = 1
+  })
+}

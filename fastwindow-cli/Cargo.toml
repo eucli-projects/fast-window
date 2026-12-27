@@ -20,3 +20,10 @@ toml = "0.8"
 # 绝不在源码树生成 proptest-regressions/。
 proptest = "1"
 tempfile = "3"
+
+[lints.clippy]
+cognitive_complexity = "deny"
+dbg_macro = "deny"
+disallowed_methods = "deny"
+todo = "deny"
+unimplemented = "deny"

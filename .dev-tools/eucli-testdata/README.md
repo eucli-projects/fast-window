@@ -93,4 +93,4 @@ node --test ".dev-tools/eucli-testdata/tests/**/*.test.mjs"
 
 测试覆盖 `list`、4 个预设、同种子确定性、批次追加防重、标记重建与陌生目录拦截、全部非法路径拒收，以及「生成器源码只导入 Node 内置模块与相对模块」的零依赖约束。
 
-端到端装载与负向验证见 [verify-testdata](../general-verification-tools/verify-testdata/README.md)。
+端到端装载与负向验证见 [verify-host-testdata](../general-verification-tools/verify-host-testdata/README.md)。

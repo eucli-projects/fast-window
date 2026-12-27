@@ -1,0 +1,88 @@
+pub fn help_text(topic: Option<&str>) -> String {
+    match topic.unwrap_or("") {
+        "app" => [
+            "fwin app — 应用注册、启停与宿主快捷命令管理",
+            "",
+            "子命令:",
+            "  list | get <应用>                      列出或查看完整注册与运行态",
+            "  start|stop|kill|restart|status <应用>  生命周期控制（支持 --all）",
+            "  info|folder <应用>                     查路径/版本或打开目录",
+            "  register <exe> [--dry-run]             校验并注册已安装应用",
+            "  unregister <应用> [--stop] [--dry-run] 取消注册",
+            "  update <应用> [--name|--display-mode|--hotkey|--clear-hotkey|--auto-start|--patch|--patch-file] [--dry-run]",
+            "  shortcut list <应用> [--live|--wake]   列出快捷命令",
+            "  shortcut set <应用> --id <id> --title <标题> [--hotkey <键>] [--icon <图标>] [--dry-run]",
+            "  shortcut remove <应用> --id <id> [--dry-run]",
+        ]
+        .join("\n"),
+        "store" => [
+            "fwin store — 应用商店目录、安装、更新与任务管理",
+            "",
+            "子命令:",
+            "  list [--outdated] [--catalog-url <url>]                   查商店目录或可更新项",
+            "  install <id> [--dir <目录>] [--wait] [--dry-run]          从商店安装应用",
+            "  update (<应用> | --all) [--wait] [--dry-run]              从商店更新应用",
+            "  tasks | cancel <id> | dismiss <id>                        查/取消/清除商店任务",
+        ]
+        .join("\n"),
+        "service" => [
+            "fwin service — 服务类应用诊断与连接配置",
+            "",
+            "子命令:",
+            "  info <应用>                                               查服务声明与连接状态",
+            "  set <应用> [--port <端口>] [--key <值>|--key-file <路径|->] [--dry-run]",
+        ]
+        .join("\n"),
+        "host" => [
+            "fwin host — 宿主信息、设置、窗口控制与更新",
+            "",
+            "子命令:",
+            "  info | env | settings                                     查宿主目录、变量与设置",
+            "  set [--wake-shortcut <键>] [--focus-mode autoHide|normal|alwaysOnTop] [--auto-start true|false] [--dry-run]",
+            "  window <show|hide|toggle|cycle-focus-mode>                控制主窗口",
+            "  toast (<消息> | --message-file <路径|->)                  发送宿主提示",
+            "  update check | update download [--dry-run]                检查/下载宿主 MSI 更新",
+        ]
+        .join("\n"),
+        "config" => [
+            "fwin config — 管理 fwin 便携配置文件（默认随 exe 同目录 config.toml）",
+            "",
+            "子命令:",
+            "  show | set-port <端口> | set-host <IP>",
+            "  set-token (<令牌> | --token-file <路径|->) | clear-token | reset",
+        ]
+        .join("\n"),
+        _ => [
+            "fwin — FastWindow CLI（Fast Window 官方命令行控制端）",
+            "",
+            "用法:",
+            "  fwin [全局选项] <命令组> <子命令> [参数...]",
+            "",
+            "命令组:",
+            "  ping | health      检测宿主控制服务在线与鉴权状态",
+            "  guide [主题]       多主题体系指南（overview / setup / ai / boundaries）",
+            "  config             管理便携连接配置（端口、地址、控制令牌）",
+            "  app                应用启停、注册、改配置、取消注册与快捷命令",
+            "  store              应用商店目录、安装、更新与任务进度",
+            "  service            服务类应用声明查询与端口/密钥配置",
+            "  host               宿主设置、窗口显隐、Toast 提示与更新检查",
+            "",
+            "常用快捷别名:",
+            "  apps / list / start / stop / kill / restart / status / info / folder / register / env",
+            "",
+            "全局选项:",
+            "  --json             结构化 JSON 输出（机器/AI 友好）",
+            "  --host <IP>        临时覆盖宿主地址（默认 127.0.0.1）",
+            "  --port <端口>      临时覆盖控制端口（默认 47821）",
+            "  --token <令牌>     临时传入控制令牌",
+            "  --config <路径>    显式指定配置文件（亦支持 FWIN_CONFIG）",
+            "  --timeout-ms <ms>  单次请求超时时间",
+            "  -V, --version      输出版本号",
+            "  -h, --help         输出操作手册（支持 fwin help <命令组>）",
+            "",
+            "退出码:",
+            "  0 成功  1 执行失败  2 参数错误  3 配置错误  4 连接/超时  5 鉴权失败  6 不存在/冲突",
+        ]
+        .join("\n"),
+    }
+}

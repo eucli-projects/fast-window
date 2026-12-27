@@ -116,10 +116,12 @@ test('宿主对外文档严禁引用内部管理区或私有知识库', () => {
     { full: path.join(REPO_ROOT, 'README.md'), rel: 'README.md' },
     ...walkFiles(path.join(REPO_ROOT, 'docs'), ['.md']),
   ]
+  const privateKbRepoToken = ['开发规范', '仓库'].join('')
+  const forbiddenDocPattern = new RegExp(`(?:\\.\\.\\/)?management\\/|${privateKbRepoToken}|note_id=|hyp\\s+-r`, 'i')
   const violations = []
   for (const file of docFiles) {
     const content = fs.readFileSync(file.full, 'utf8')
-    if (/(?:\.\.\/)?management\/|开发规范仓库|note_id=|hyp\s+-r/i.test(content)) {
+    if (forbiddenDocPattern.test(content)) {
       violations.push(`${file.rel}: 存在越界引用（management 或私有知识库）`)
     }
   }

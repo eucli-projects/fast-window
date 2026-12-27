@@ -17,9 +17,9 @@ import {
   terminateProcessTree,
   waitForCondition,
   waitForPortClosed,
-} from '../common/localinst/index.mjs'
+} from '../common/node-cdp/index.mjs'
 import { MARKER_FILE } from '../eucli-testdata/lib/catalog.mjs'
-import { resolveBinaryPaths, resolveCargoTargetDir } from '../general-verification-tools/lib/host-binary.mjs'
+import { resolveBinaryPaths, resolveCargoTargetDir } from '../common/host-harness/host-binary.mjs'
 import { DEFAULT_SCHEMA_SUBDIR, withSchemaGuard } from './schema-guard.mjs'
 
 const APP_NAME = 'fast-window'
@@ -430,7 +430,14 @@ async function waitForHostReady(hostProc, { controlPort, cdpPort, signalState })
   return { health: healthResult.health, target: mainPageResult.target }
 }
 
-async function revealInteractiveMainWindow(controlBaseUrl, health, instance) {
+const MAIN_WINDOW_SHOW_TIMEOUT_MS = 5_000
+
+async function revealInteractiveMainWindow(
+  controlBaseUrl,
+  health,
+  instance,
+  { timeoutMs = MAIN_WINDOW_SHOW_TIMEOUT_MS } = {},
+) {
   if (health?.authRequired) {
     logStderr(`控制服务启用了鉴权，未自动弹出窗口；请通过系统托盘「Fast Window (${instance})」打开主窗口`)
     return
@@ -440,7 +447,7 @@ async function revealInteractiveMainWindow(controlBaseUrl, health, instance) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ action: 'show' }),
     cache: 'no-store',
-    signal: AbortSignal.timeout(5_000),
+    signal: AbortSignal.timeout(timeoutMs),
   })
   if (!response.ok) {
     throw new Error(`显示主窗口失败（HTTP ${response.status}）`)

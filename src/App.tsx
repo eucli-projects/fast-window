@@ -6,18 +6,24 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { usePluginBackendSupervisor } from './plugins/backendSupervisor'
 import {
-  Alert, Box, Button, CircularProgress, Snackbar, TextField,
-  Dialog, DialogActions, DialogContent, DialogTitle,
+  Box, CircularProgress, TextField,
   InputAdornment, Typography,
 } from '@mui/material'
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded'
-import StorefrontRoundedIcon from '@mui/icons-material/StorefrontRounded'
 import SettingsView from './components/SettingsView'
 import AppStoreView from './components/AppStoreView'
 import AppBackgroundPage from './components/AppBackgroundPage'
 import ImportPluginDialog from './components/ImportPluginDialog'
 import BrowserBarWindow from './components/BrowserBarWindow'
-import { hostButtonSx, hostTextFieldSx } from './components/hostUiStyles'
+import {
+  AppHomeEmptyState,
+  AppStopConfirmDialog,
+  AppWallpaperLayer,
+  ToastBar,
+  buildPluginContextMenuActions,
+  reorderEnabledPlugins,
+} from './components/AppHomeShellParts'
+import { hostTextFieldSx } from './components/hostUiStyles'
 import TitleBar from './TitleBar'
 import { getHostAutoUpdateCheckEnabled, HOST_AUTO_UPDATE_CHECK_SETTINGS_CHANGED_EVENT } from './hostUpdate/hostUpdatePreferences'
 import { useHostUpdateCheck } from './hostUpdate/useHostUpdateCheck'
@@ -30,10 +36,6 @@ import AppDetailDialog from './apps/AppDetailDialog'
 import { useRegisteredApps } from './apps/useRegisteredApps'
 import { getAppStatuses, launchAppWithFeedback, openAppFolder, restartApp } from './apps/appLauncher'
 import {
-  appStopConfirmLabel,
-  appStopDialogDescription,
-  appStopDialogTitle,
-  appStopMenuLabel,
   appStopToastMessage,
   stopRegisteredApp,
   type AppStopConfirmState,
@@ -51,36 +53,10 @@ import { useSearch } from './useSearch'
 import { blockShortcutActivationLeak } from './shortcutActivationGuard'
 import type { Plugin } from './constants'
 import { APP_TITLE } from './constants'
-import { movePluginById } from './utils'
 import { readIconImageDataUrl, type IconImageSource } from './iconImageInput'
 import { HostAppearanceProvider, useHostAppearanceValue } from './components/hostAppearance'
 
 type HostPageId = 'settings' | 'store' | 'appBackground'
-
-type IconContextMenuHandlers = {
-  chooseImage: () => void
-  pasteImage: () => void
-  resetDefault: () => void
-  resetDefaultLabel?: string
-  resetDefaultDisabled?: boolean
-}
-
-function buildIconContextMenuAction(handlers: IconContextMenuHandlers): ContextMenuAction {
-  return {
-    id: 'icon-actions',
-    label: '图标',
-    children: [
-      { id: 'change-icon', label: '选择图片更改图标…', onSelect: handlers.chooseImage },
-      { id: 'paste-icon', label: '粘贴图片为图标', onSelect: handlers.pasteImage },
-      {
-        id: 'reset-icon',
-        label: handlers.resetDefaultLabel ?? '恢复默认图标',
-        disabled: handlers.resetDefaultDisabled,
-        onSelect: handlers.resetDefault,
-      },
-    ],
-  }
-}
 
 function App() {
   if (WebviewWindow.getCurrent().label === 'browser_bar') {
@@ -180,10 +156,10 @@ function App() {
     void getAppVersion().then(setAppVersion).catch(error => {
       console.warn('[host-update] failed to read host version:', error)
     })
-    loadPlugins()
-    loadRegisteredApps()
-    loadBrowseLayout()
-    wallpaperCtx.load()
+    void loadPlugins()
+    void loadRegisteredApps()
+    void loadBrowseLayout()
+    void wallpaperCtx.load()
   }, [])
 
   useEffect(() => {
@@ -212,7 +188,7 @@ function App() {
 
   // Wallpaper change listener
   useEffect(() => {
-    const onChanged = () => { wallpaperCtx.load() }
+    const onChanged = () => { void wallpaperCtx.load() }
     window.addEventListener('fast-window:wallpaper-changed', onChanged as any)
     return () => window.removeEventListener('fast-window:wallpaper-changed', onChanged as any)
   }, [wallpaperCtx])
@@ -606,66 +582,26 @@ function App() {
   }, [showToast])
 
   const pluginMenuActions = useMemo<ContextMenuAction[]>(() => {
-    const plugin = pluginMenu?.plugin
-    if (!plugin) return []
-    const selection = parseRegisteredAppListItemId(plugin.id)
-    const app = registeredAppFromMenuItem(plugin)
-    const detailAction: ContextMenuAction = app
-      ? { id: 'detail', label: '详情', onSelect: () => setAppDetailId(app.id) }
-      : { id: 'detail', label: '详情', onSelect: () => setPluginDetail(plugin) }
-    const selectedShortcut = app && selection.type === 'appShortcut'
-      ? app.commands.find(shortcut => shortcut.id === selection.shortcutId)
-      : null
-    const iconAction = buildIconContextMenuAction({
-      chooseImage: () => void changeMenuItemIcon('file'),
-      pasteImage: () => void changeMenuItemIcon('clipboard'),
-      resetDefault: () => void resetMenuItemIcon(),
-      resetDefaultLabel: selectedShortcut ? '恢复为跟随 App 图标' : undefined,
-      resetDefaultDisabled: selectedShortcut ? !selectedShortcut.icon : undefined,
+    const plugin = pluginMenu?.plugin ?? null
+    return buildPluginContextMenuActions({
+      plugin,
+      app: plugin ? registeredAppFromMenuItem(plugin) : null,
+      loading,
+      refreshingId,
+      uninstallingPluginId,
+      onOpenAppDetail: setAppDetailId,
+      onOpenPluginDetail: setPluginDetail,
+      onChooseIcon: () => void changeMenuItemIcon('file'),
+      onPasteIcon: () => void changeMenuItemIcon('clipboard'),
+      onResetIcon: () => void resetMenuItemIcon(),
+      onRemoveAppShortcut: (app, shortcutId) => void removeRegisteredAppShortcutFromMenu(app, shortcutId),
+      onRestartApp: app => void restartRegisteredAppFromMenu(app),
+      onOpenAppFolder: app => void openRegisteredAppFolderFromMenu(app),
+      onRequestStopApp: (app, mode) => setStopAppConfirm({ app, mode }),
+      onRequestRegistrationEdit: requestAppRegistrationEdit,
+      onRefreshPlugin: refreshPlugin,
+      onRequestPluginUninstall: requestPluginUninstall,
     })
-    const commonActions: ContextMenuAction[] = [
-      detailAction,
-      iconAction,
-    ]
-
-    if (app) {
-      const entryActions: ContextMenuAction[] = selection.type === 'appShortcut'
-        ? [
-          {
-            id: 'remove-app-shortcut-entry',
-            label: '从主页移除此快捷入口',
-            color: 'error',
-            onSelect: () => void removeRegisteredAppShortcutFromMenu(app, selection.shortcutId),
-          },
-        ]
-        : []
-      return [
-        { id: 'restart-app', label: '重启', onSelect: () => void restartRegisteredAppFromMenu(app) },
-        { id: 'open-app-folder', label: '打开 App 文件夹', onSelect: () => void openRegisteredAppFolderFromMenu(app) },
-        { id: 'stop-app', label: appStopMenuLabel('graceful'), color: 'error', onSelect: () => setStopAppConfirm({ app, mode: 'graceful' }) },
-        { id: 'force-stop-app', label: appStopMenuLabel('force'), color: 'error', onSelect: () => setStopAppConfirm({ app, mode: 'force' }) },
-        { id: 'registration-edit', label: '注册编辑', onSelect: () => requestAppRegistrationEdit(app) },
-        ...entryActions,
-        ...commonActions,
-      ]
-    }
-
-    return [
-      {
-        id: 'refresh-plugin',
-        label: '刷新',
-        disabled: loading || refreshingId === plugin.id,
-        onSelect: () => refreshPlugin(plugin),
-      },
-      {
-        id: 'uninstall-plugin',
-        label: '卸载',
-        color: 'error',
-        disabled: loading || uninstallingPluginId === plugin.id,
-        onSelect: () => requestPluginUninstall(plugin),
-      },
-      ...commonActions,
-    ]
   }, [changeMenuItemIcon, loading, openRegisteredAppFolderFromMenu, pluginMenu?.plugin, refreshingId, refreshPlugin, registeredAppFromMenuItem, removeRegisteredAppShortcutFromMenu, requestAppRegistrationEdit, requestPluginUninstall, resetMenuItemIcon, restartRegisteredAppFromMenu, uninstallingPluginId])
 
   const handleShellKeyDown = useCallback((e: React.KeyboardEvent) => {
@@ -674,7 +610,7 @@ function App() {
         setActivePlugin(null)
         setActiveHostPage(null)
       } else {
-        getCurrentWindow().hide()
+        void getCurrentWindow().hide()
       }
     }
   }, [activeHostPage, activePlugin])
@@ -761,21 +697,8 @@ function App() {
     if (!draggingId) return
     const targetId = dragOverId
     if (targetId && targetId !== draggingId) {
-      const enabled = allPlugins.filter(p => !p.disabled)
-      const nextEnabled = movePluginById(enabled, draggingId, targetId, dragOverAfter)
-      if (nextEnabled !== enabled) {
-        const nextAll: Plugin[] = []
-        let enabledIndex = 0
-        for (const p of allPlugins) {
-          if (p.disabled) nextAll.push(p)
-          else {
-            const hit = nextEnabled[enabledIndex]
-            enabledIndex += 1
-            nextAll.push(hit || p)
-          }
-        }
-        if (nextAll.length === allPlugins.length) setAllPlugins(nextAll)
-      }
+      const nextAll = reorderEnabledPlugins(allPlugins, draggingId, targetId, dragOverAfter)
+      if (nextAll) setAllPlugins(nextAll)
     }
     setDraggingId(null)
     setDragOverId(null)
@@ -814,28 +737,13 @@ function App() {
   const titlebarBlur = hostAppearance.titlebarBlur
   const hostUpdatePrompt = hostUpdateState.kind === 'available' && !hostUpdatePromptDismissed ? hostUpdateState.update : null
 
-  const wallpaperLayer = wallpaperUrl ? (
-    <Box
-      aria-hidden
-      sx={{
-        position: 'absolute', inset: 0, zIndex: 0, pointerEvents: 'none',
-        opacity: Math.max(0, Math.min(1, wallpaper?.opacity ?? 0.65)),
-      }}
-    >
-      <Box
-        component="img" alt="" draggable={false} src={wallpaperUrl}
-        sx={{
-          position: 'absolute', inset: 0, width: '100%', height: '100%',
-          objectFit: 'cover',
-          objectPosition: `${wallpaperView.x}% ${wallpaperView.y}%`,
-          transform: `scale(${wallpaperView.scale * 1.05})`,
-          transformOrigin: `${wallpaperView.x}% ${wallpaperView.y}%`,
-          filter: `blur(${Math.max(0, Math.min(40, wallpaper?.blur ?? 0))}px)`,
-          userSelect: 'none',
-        }}
-      />
-    </Box>
-  ) : null
+  const wallpaperLayer = (
+    <AppWallpaperLayer
+      wallpaperUrl={wallpaperUrl}
+      wallpaper={wallpaper}
+      wallpaperView={wallpaperView}
+    />
+  )
 
   const shellRootSx = { height: '100vh', outline: 'none' } as const
   const shellContainerSx = {
@@ -884,58 +792,40 @@ function App() {
     return null
   }
 
-  // Loading state
-  if (loading) {
-    return (
-      <HostAppearanceProvider value={hostAppearance}>
-      <Box
-        onKeyDown={handleShellKeyDown}
-        onKeyDownCapture={blockListShortcutActivationLeak}
-        onKeyUpCapture={blockListShortcutActivationLeak}
-        tabIndex={0}
-        sx={shellRootSx}
-      >
-        <Box
-          sx={[
-            shellContainerSx,
-            { position: 'relative', '& > :not([aria-hidden])': { position: 'relative', zIndex: 1 } } as any,
-          ]}
-        >
-          {wallpaperLayer}
-          <TitleBar title={APP_TITLE} translucent={hasWallpaper} translucentOpacity={titlebarOpacity} translucentBlur={titlebarBlur} />
-          <Box sx={{ flex: 1, display: 'grid', placeItems: 'center' }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
-              <CircularProgress size={18} />
-              <Typography variant="body2" color="text.secondary">加载插件中...</Typography>
-            </Box>
-          </Box>
-        </Box>
-        <ToastBar toast={toast} onClose={() => setToast(prev => ({ ...prev, open: false }))} />
-        <PluginContextMenu
-          plugin={pluginMenu?.plugin ?? null}
-          mouseX={pluginMenu?.mouseX ?? 0}
-          mouseY={pluginMenu?.mouseY ?? 0}
-          actions={pluginMenuActions}
-          onClose={closePluginMenu}
+  const overlays = (
+    <>
+      <ToastBar toast={toast} onClose={() => setToast(prev => ({ ...prev, open: false }))} />
+      <PluginContextMenu
+        plugin={pluginMenu?.plugin ?? null}
+        mouseX={pluginMenu?.mouseX ?? 0}
+        mouseY={pluginMenu?.mouseY ?? 0}
+        actions={pluginMenuActions}
+        onClose={closePluginMenu}
+      />
+      {!loading ? (
+        <AppStopConfirmDialog
+          state={stopAppConfirm}
+          stoppingAppId={stoppingAppId}
+          onClose={closeStopAppConfirm}
+          onConfirm={() => void confirmStopApp()}
         />
-        <PluginDetailDialog plugin={pluginDetail} pluginsDir={pluginsDir} onClose={() => setPluginDetail(null)} />
-        <AppDetailDialog app={appDetail} status={appDetail ? registeredAppStatuses[appDetail.id] : undefined} onClose={() => setAppDetailId(null)} />
-        <ImportPluginDialog
-          open={importOpen}
-          onClose={() => setImportOpen(false)}
-          onInstalled={() => { showToast('插件已导入'); void loadPlugins() }}
-        />
-        <PluginUninstallDialog
-          state={pluginUninstall}
-          busy={!!uninstallingPluginId}
-          onClose={closePluginUninstallDialog}
-          onConfirm={confirmPluginUninstall}
-        />
-        {backgroundHosts}
-      </Box>
-      </HostAppearanceProvider>
-    )
-  }
+      ) : null}
+      <PluginDetailDialog plugin={pluginDetail} pluginsDir={pluginsDir} onClose={() => setPluginDetail(null)} />
+      <AppDetailDialog app={appDetail} status={appDetail ? registeredAppStatuses[appDetail.id] : undefined} onClose={() => setAppDetailId(null)} />
+      <ImportPluginDialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onInstalled={() => { showToast('插件已导入'); void loadPlugins() }}
+      />
+      <PluginUninstallDialog
+        state={pluginUninstall}
+        busy={!!uninstallingPluginId}
+        onClose={closePluginUninstallDialog}
+        onConfirm={confirmPluginUninstall}
+      />
+      {backgroundHosts}
+    </>
+  )
 
   return (
     <HostAppearanceProvider value={hostAppearance}>
@@ -953,207 +843,131 @@ function App() {
         ]}
       >
         {wallpaperLayer}
-        {showContentView ? null : (
-          <TitleBar
-            title={APP_TITLE}
-            translucent={hasWallpaper}
-            translucentOpacity={titlebarOpacity}
-            translucentBlur={titlebarBlur}
-            onPrevWallpaper={canSwitchWallpaper ? () => cycleWallpaper(-1) : undefined}
-            onNextWallpaper={canSwitchWallpaper ? () => cycleWallpaper(1) : undefined}
-            wallpaperSwitchDisabled={wallpaperSwitching}
-            onImportPlugin={reorderMode ? undefined : () => setImportOpen(true)}
-            onRefresh={reorderMode ? undefined : refreshHome}
-            refreshDisabled={refreshingHome || loading}
-            browseLayout={browseLayout}
-            onToggleBrowseLayout={reorderMode ? undefined : toggleBrowseLayout}
-            onStartReorder={reorderMode ? undefined : startReorder}
-            reorderMode={reorderMode}
-            onCancelReorder={reorderMode ? cancelReorder : undefined}
-            onSaveReorder={reorderMode ? saveReorder : undefined}
-            onSettings={reorderMode ? undefined : () => openHostPage('settings')}
-            onStore={reorderMode ? undefined : () => openHostPage('store')}
-            onAppBackground={reorderMode ? undefined : () => openHostPage('appBackground')}
-            hostUpdateVersion={hostUpdatePrompt?.version}
-            onDismissHostUpdate={hostUpdatePrompt ? () => setHostUpdatePromptDismissed(true) : undefined}
-          />
-        )}
-
-        <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
-          <Box sx={{ height: '100%', display: showContentView ? 'block' : 'none', overflow: 'hidden' }}>
-            {renderKeepAliveUiPluginIds.map(id => {
-              const p = allPlugins.find(x => x.id === id) || null
-              if (!p || p.disabled || p.manifest?.ui?.keepAlive !== true) return null
-              const PluginComponent = p.component
-              const visible = activePluginId === id
-              return (
-                <Box key={id} sx={{ height: '100%', display: visible ? 'block' : 'none', overflow: 'hidden' }}>
-                  <PluginComponent onBack={closeActiveView} />
-                </Box>
-              )
-            })}
-
-            {activeHostPage ? (
-              <Box sx={{ height: '100%', overflow: 'hidden' }}>
-                {renderHostPage(activeHostPage)}
+        {loading ? (
+          <>
+            <TitleBar title={APP_TITLE} translucent={hasWallpaper} translucentOpacity={titlebarOpacity} translucentBlur={titlebarBlur} />
+            <Box sx={{ flex: 1, display: 'grid', placeItems: 'center' }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
+                <CircularProgress size={18} />
+                <Typography variant="body2" color="text.secondary">加载插件中...</Typography>
               </Box>
-            ) : null}
-
-            {showPluginView && ActivePluginComponent && !activePluginKeepAlive ? (
-              <Box sx={{ height: '100%', overflow: 'hidden' }}>
-                {activeRegisteredApp ? (
-                  <AppActivationView
-                    app={activeRegisteredApp}
-                    onBack={closeActiveView}
-                  />
-                ) : (
-                  <ActivePluginComponent onBack={closeActiveView} />
-                )}
-              </Box>
-            ) : null}
-          </Box>
-
-          <Box sx={{ height: '100%', display: showContentView ? 'none' : 'flex', flexDirection: 'column', minHeight: 0 }}>
-            <Box sx={{ p: 2, bgcolor: 'transparent' }}>
-              <TextField
-                fullWidth autoFocus
-                value={query}
-                onChange={e => setQuery(e.target.value)}
-                placeholder="输入关键词搜索应用或插件..."
-                disabled={reorderMode}
-                sx={hostTextFieldSx}
-                InputProps={{
-                  startAdornment: (
-                    <InputAdornment position="start"><SearchRoundedIcon fontSize="small" /></InputAdornment>
-                  ),
-                }}
-                inputProps={{ 'aria-label': '搜索应用或插件', autoComplete: 'off' }}
+            </Box>
+          </>
+        ) : (
+          <>
+            {showContentView ? null : (
+              <TitleBar
+                title={APP_TITLE}
+                translucent={hasWallpaper}
+                translucentOpacity={titlebarOpacity}
+                translucentBlur={titlebarBlur}
+                onPrevWallpaper={canSwitchWallpaper ? () => cycleWallpaper(-1) : undefined}
+                onNextWallpaper={canSwitchWallpaper ? () => cycleWallpaper(1) : undefined}
+                wallpaperSwitchDisabled={wallpaperSwitching}
+                onImportPlugin={reorderMode ? undefined : () => setImportOpen(true)}
+                onRefresh={reorderMode ? undefined : refreshHome}
+                refreshDisabled={refreshingHome || loading}
+                browseLayout={browseLayout}
+                onToggleBrowseLayout={reorderMode ? undefined : toggleBrowseLayout}
+                onStartReorder={reorderMode ? undefined : startReorder}
+                reorderMode={reorderMode}
+                onCancelReorder={reorderMode ? cancelReorder : undefined}
+                onSaveReorder={reorderMode ? saveReorder : undefined}
+                onSettings={reorderMode ? undefined : () => openHostPage('settings')}
+                onStore={reorderMode ? undefined : () => openHostPage('store')}
+                onAppBackground={reorderMode ? undefined : () => openHostPage('appBackground')}
+                hostUpdateVersion={hostUpdatePrompt?.version}
+                onDismissHostUpdate={hostUpdatePrompt ? () => setHostUpdatePromptDismissed(true) : undefined}
               />
-            </Box>
+            )}
 
-            <Box sx={{ flex: 1, overflow: 'auto', p: 1 }}>
-              {displayItems.length === 0 ? (
-                <Box sx={{ py: 4, textAlign: 'center' }}>
-                  <Typography variant="body2" color="text.secondary">没有找到应用或插件</Typography>
-                  {pluginsDir ? (
-                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1, px: 2, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      插件目录：{pluginsDir}
-                    </Typography>
-                  ) : null}
-                  <Box sx={{ mt: 1, display: 'flex', justifyContent: 'center', gap: 1, flexWrap: 'wrap' }}>
-                    <Button size="small" variant="text" sx={hostButtonSx} onClick={() => void invoke('open_plugins_dir').catch(() => {})}>
-                      打开插件目录
-                    </Button>
-                    <Button size="small" variant="contained" onClick={() => openHostPage('store')} disabled={reorderMode} startIcon={<StorefrontRoundedIcon fontSize="small" />} sx={hostButtonSx}>
-                      去插件商店
-                    </Button>
-                    <Button size="small" variant="text" sx={hostButtonSx} onClick={reloadPlugins} disabled={loading}>
-                      重新扫描
-                    </Button>
-                  </Box>
-                  {pluginRejected.length ? (
-                    <Box sx={{ mt: 2, mx: 'auto', maxWidth: 720, textAlign: 'left', px: 2 }}>
-                      <Alert severity="warning" sx={{ border: 0, borderRadius: 2.5 }}>
-                        <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                          发现 {pluginRejected.length} 个插件目录，但加载被拒绝
-                        </Typography>
-                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-                          常见原因：apiVersion 不匹配、ui.type 不是 iframe、requires 缺失/含未知能力、manifest.id 与目录名不一致。
-                        </Typography>
-                        <Box component="ul" sx={{ mt: 1, mb: 0, pl: 2 }}>
-                          {pluginRejected.slice(0, 6).map(r => (
-                            <li key={`${r.pluginId}:${r.reason}`}>
-                              <Typography variant="caption">{r.pluginId}：{r.reason}</Typography>
-                            </li>
-                          ))}
-                          {pluginRejected.length > 6 ? (
-                            <li><Typography variant="caption" color="text.secondary">…还有 {pluginRejected.length - 6} 个（详情见控制台日志）</Typography></li>
-                          ) : null}
-                        </Box>
-                      </Alert>
+            <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
+              <Box sx={{ height: '100%', display: showContentView ? 'block' : 'none', overflow: 'hidden' }}>
+                {renderKeepAliveUiPluginIds.map(id => {
+                  const p = allPlugins.find(x => x.id === id) || null
+                  if (!p || p.disabled || p.manifest?.ui?.keepAlive !== true) return null
+                  const PluginComponent = p.component
+                  const visible = activePluginId === id
+                  return (
+                    <Box key={id} sx={{ height: '100%', display: visible ? 'block' : 'none', overflow: 'hidden' }}>
+                      <PluginComponent onBack={closeActiveView} />
                     </Box>
-                  ) : null}
+                  )
+                })}
+
+                {activeHostPage ? (
+                  <Box sx={{ height: '100%', overflow: 'hidden' }}>
+                    {renderHostPage(activeHostPage)}
+                  </Box>
+                ) : null}
+
+                {showPluginView && ActivePluginComponent && !activePluginKeepAlive ? (
+                  <Box sx={{ height: '100%', overflow: 'hidden' }}>
+                    {activeRegisteredApp ? (
+                      <AppActivationView
+                        app={activeRegisteredApp}
+                        onBack={closeActiveView}
+                      />
+                    ) : (
+                      <ActivePluginComponent onBack={closeActiveView} />
+                    )}
+                  </Box>
+                ) : null}
+              </Box>
+
+              <Box sx={{ height: '100%', display: showContentView ? 'none' : 'flex', flexDirection: 'column', minHeight: 0 }}>
+                <Box sx={{ p: 2, bgcolor: 'transparent' }}>
+                  <TextField
+                    fullWidth autoFocus
+                    value={query}
+                    onChange={e => setQuery(e.target.value)}
+                    placeholder="输入关键词搜索应用或插件..."
+                    disabled={reorderMode}
+                    sx={hostTextFieldSx}
+                    InputProps={{
+                      startAdornment: (
+                        <InputAdornment position="start"><SearchRoundedIcon fontSize="small" /></InputAdornment>
+                      ),
+                    }}
+                    inputProps={{ 'aria-label': '搜索应用或插件', autoComplete: 'off' }}
+                  />
                 </Box>
-              ) : (
-                <PluginListView
-                  plugins={displayItems}
-                  browseLayout={browseLayout}
-                  reorderMode={reorderMode}
-                  draggingId={draggingId}
-                  dragOverId={dragOverId}
-                  dragOverAfter={dragOverAfter}
-                  onActivate={handlePluginActivate}
-                  onContextMenu={handleContextMenu}
-                  onPointerDown={handlePointerDown}
-                  onPointerMove={handlePointerMove}
-                  onPointerUp={handlePointerUp}
-                />
-              )}
+
+                <Box sx={{ flex: 1, overflow: 'auto', p: 1 }}>
+                  {displayItems.length === 0 ? (
+                    <AppHomeEmptyState
+                      pluginsDir={pluginsDir}
+                      reorderMode={reorderMode}
+                      loading={loading}
+                      pluginRejected={pluginRejected}
+                      onOpenPluginsDir={() => void invoke('open_plugins_dir').catch(() => {})}
+                      onOpenStore={() => openHostPage('store')}
+                      onReloadPlugins={reloadPlugins}
+                    />
+                  ) : (
+                    <PluginListView
+                      plugins={displayItems}
+                      browseLayout={browseLayout}
+                      reorderMode={reorderMode}
+                      draggingId={draggingId}
+                      dragOverId={dragOverId}
+                      dragOverAfter={dragOverAfter}
+                      onActivate={handlePluginActivate}
+                      onContextMenu={handleContextMenu}
+                      onPointerDown={handlePointerDown}
+                      onPointerMove={handlePointerMove}
+                      onPointerUp={handlePointerUp}
+                    />
+                  )}
+                </Box>
+              </Box>
             </Box>
-          </Box>
-        </Box>
+          </>
+        )}
       </Box>
-      <ToastBar toast={toast} onClose={() => setToast(prev => ({ ...prev, open: false }))} />
-      <PluginContextMenu
-        plugin={pluginMenu?.plugin ?? null}
-        mouseX={pluginMenu?.mouseX ?? 0}
-        mouseY={pluginMenu?.mouseY ?? 0}
-        actions={pluginMenuActions}
-        onClose={closePluginMenu}
-      />
-      <Dialog open={!!stopAppConfirm} onClose={closeStopAppConfirm} fullWidth maxWidth="xs">
-        <DialogTitle>{stopAppConfirm ? appStopDialogTitle(stopAppConfirm.mode) : '停止 v5 应用'}</DialogTitle>
-        <DialogContent sx={{ pt: '8px !important' }}>
-          <Typography variant="body2">
-            {stopAppConfirm ? appStopDialogDescription(stopAppConfirm.mode, stopAppConfirm.app.name) : ''}
-          </Typography>
-        </DialogContent>
-        <DialogActions>
-          <Button disabled={!!stoppingAppId} onClick={closeStopAppConfirm}>取消</Button>
-          <Button
-            color="error"
-            variant="contained"
-            disabled={!!stoppingAppId}
-            onClick={() => void confirmStopApp()}
-            sx={{ boxShadow: 'none' }}
-          >
-            {stopAppConfirm ? appStopConfirmLabel(stopAppConfirm.mode) : '停止'}
-          </Button>
-        </DialogActions>
-      </Dialog>
-      <PluginDetailDialog plugin={pluginDetail} pluginsDir={pluginsDir} onClose={() => setPluginDetail(null)} />
-      <AppDetailDialog app={appDetail} status={appDetail ? registeredAppStatuses[appDetail.id] : undefined} onClose={() => setAppDetailId(null)} />
-      <ImportPluginDialog
-        open={importOpen}
-        onClose={() => setImportOpen(false)}
-        onInstalled={() => { showToast('插件已导入'); void loadPlugins() }}
-      />
-      <PluginUninstallDialog
-        state={pluginUninstall}
-        busy={!!uninstallingPluginId}
-        onClose={closePluginUninstallDialog}
-        onConfirm={confirmPluginUninstall}
-      />
-      {backgroundHosts}
+      {overlays}
     </Box>
     </HostAppearanceProvider>
-  )
-}
-
-function ToastBar({ toast, onClose }: { toast: { open: boolean; message: string; key: number }; onClose: () => void }) {
-  return (
-    <Snackbar
-      key={toast.key}
-      open={toast.open}
-      autoHideDuration={900}
-      onClose={onClose}
-      anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-      sx={{ mb: 4 }}
-    >
-      <Alert variant="filled" severity="success" onClose={onClose} sx={{ borderRadius: 999, py: 0.25, alignItems: 'center' }}>
-        {toast.message}
-      </Alert>
-    </Snackbar>
   )
 }
 

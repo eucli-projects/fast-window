@@ -28,7 +28,7 @@ node .dev-tools/general-verification-tools/verify-ui-light/run.mjs
 
 ## 隔离机制
 
-- 由 `.dev-tools/common/localinst/` 分配动态回环端口与隔离会话，直接托管 `scripts/dev-web-harness.mjs`；
+- 由 `.dev-tools/common/node-cdp/` 分配动态回环端口与隔离会话，直接托管 `scripts/dev-web-harness.mjs`；
 - `FAST_WINDOW_BROWSER_DIRECT=1` 只在该开发服务进程内生效，`vite.config.ts` 据此把 `@tauri-apps/*` 别名到 `src/host/browserDirect/` 受控适配层，并注册只读元数据端点 `/__fast_window_dev_endpoint`；
 - Vite `cacheDir` 改道 `FAST_WINDOW_VITE_CACHE_DIR`（会话临时目录），绝不写入源码树；
 - 无头浏览器使用 `--remote-debugging-port=0` 与会话内的独立用户数据目录，端口由浏览器自选，不与宿主机既有调试端口冲突；

@@ -23,8 +23,13 @@ paths = [
   '''(^|[\\/])src-tauri[\\/]target[\\/]''',
   '''(^|[\\/])fastwindow-cli[\\/]target[\\/]''',
   '''(^|[\\/])FW-dev-cli[\\/]target[\\/]''',
-  # 本地临时工作目录。
+  # 本地临时工作目录与缓存目录。
   '''(^|[\\/])\.tmp[\\/]''',
+  '''(^|[\\/])\.cache[\\/]''',
+  # 非文本二进制产物。
+  '''(?i)\.exe$''',
+  '''(?i)\.dll$''',
+  '''(?i)\.pdb$''',
   # 包管理锁文件：内容为公开的依赖解析结果与完整性哈希，不是凭据。
   '''(^|[\\/])pnpm-lock\.yaml$''',
   '''(^|[\\/])Cargo\.lock$''',
@@ -42,12 +47,15 @@ targetRules = ["generic-api-key"]
 paths = ['''(^|[\\/])src-tauri[\\/]src[\\/]host_actions[\\/]mod\.rs$''']
 regexes = ['''^(abcdef0123456789abcd|abcdef012345)$''']
 
-# 历史已外移文件：apps/hypercortex/backend-go/access_test.go 在提交 d0781a50
-# 中使用确定性合成的 64 位十六进制测试密钥（服务运行期生成，不是真实凭据）。
-# 该文件已随 hypercortex 外移，精确限定历史路径，不整目录放行。
+# 历史已外移文件：提交 d0781a50 中 strings.Trim(entry.Key, "0123456789abcdef")
+# 使用的十六进制字符集字面量被 generic-api-key 误判，并非真实凭据。
+# 仅按提交哈希与精确字面量放行，不按测试目录或文件名放行。
 [[allowlists]]
-description = "历史提交 d0781a50 中 apps/hypercortex/backend-go/access_test.go 的合成测试密钥"
-paths = ['''(^|[\\/])apps[\\/]hypercortex[\\/]backend-go[\\/]access_test\.go$''']
+description = "历史提交 d0781a50 中 strings.Trim 十六进制字符集字面量，非凭据"
+condition = "AND"
+targetRules = ["generic-api-key"]
+commits = ["d0781a50372fdc5971ffe20270916278839c705f"]
+regexes = ['''^0123456789abcdef$''']
 
 # 已退役的旧版插件压缩产物：由历史插件源码构建生成，不再参与构建；
 # 其中包含旧调试阶段的占位串，不属于现役源码。
