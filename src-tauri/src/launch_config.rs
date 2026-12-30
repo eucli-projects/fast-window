@@ -121,44 +121,29 @@ impl LaunchConfig {
     pub(crate) fn dev_console_cdp_port(&self) -> Option<u16> {
         self.dev_console_cdp_port
     }
-
-    /// 推算不依赖 Tauri AppHandle 的便携根目录：
-    /// `data_dir_override`（CLI > Env > `launch.local.json`）> 可写的程序本体目录。
-    /// 当 MSI 装在只读目录（如 Program Files）且未指定覆盖路径时返回 None，由调用方退回系统目录。
-    pub(crate) fn portable_base_dir(&self) -> Option<PathBuf> {
-        if let Some(dir) = self.data_dir_override() {
-            return Some(dir.to_path_buf());
-        }
-        if let Ok(exe_dir) = current_exe_dir() {
-            if crate::is_dir_writable(&exe_dir) {
-                return Some(exe_dir);
-            }
-        }
-        None
-    }
-
-    /// 便携模式或显式指定数据根目录时，准备实例根目录下的 WebView2 内核目录并缓存，
-    /// 供后续创建窗口时按窗口传入 `WebviewWindowBuilder::data_directory`。
-    /// 绝不设置 `WEBVIEW2_USER_DATA_FOLDER` 环境变量，避免覆盖多窗口独立目录或被子进程继承。
-    /// 若程序装在只读目录（MSI 安装版）且未指定覆盖目录，则返回 None 保持系统默认目录。
-    pub(crate) fn prepare_webview_data_dir(&self) -> Result<Option<PathBuf>, String> {
-        let Some(base_dir) = self.portable_base_dir() else {
-            let _ = WEBVIEW_DATA_DIR.set(None);
-            return Ok(None);
-        };
-        let webview_dir = base_dir.join("webview2");
-        fs::create_dir_all(&webview_dir).map_err(|e| {
-            format!(
-                "创建浏览器内核数据目录 {} 失败: {e}",
-                webview_dir.display()
-            )
-        })?;
-        let _ = WEBVIEW_DATA_DIR.set(Some(webview_dir.clone()));
-        Ok(Some(webview_dir))
-    }
 }
 
-fn current_exe_dir() -> Result<PathBuf, String> {
+/// 便携模式或显式指定数据根目录时，使用启动期已冻结的唯一根目录准备 WebView2 内核目录并缓存，
+/// 供后续创建窗口时按窗口传入 `WebviewWindowBuilder::data_directory`。
+/// 绝不设置 `WEBVIEW2_USER_DATA_FOLDER` 环境变量，避免覆盖多窗口独立目录或被子进程继承。
+/// 若程序装在只读目录（MSI 安装版）且未指定覆盖目录，调用方传入 None 保持系统默认目录。
+pub(crate) fn prepare_webview_data_dir(base_dir: Option<&Path>) -> Result<Option<PathBuf>, String> {
+    let Some(base_dir) = base_dir else {
+        let _ = WEBVIEW_DATA_DIR.set(None);
+        return Ok(None);
+    };
+    let webview_dir = base_dir.join("webview2");
+    fs::create_dir_all(&webview_dir).map_err(|e| {
+        format!(
+            "创建浏览器内核数据目录 {} 失败: {e}",
+            webview_dir.display()
+        )
+    })?;
+    let _ = WEBVIEW_DATA_DIR.set(Some(webview_dir.clone()));
+    Ok(Some(webview_dir))
+}
+
+pub(crate) fn current_exe_dir() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| format!("读取当前程序路径失败: {e}"))?;
     exe.parent()
         .map(Path::to_path_buf)
@@ -548,14 +533,7 @@ mod tests {
         sanitize_webview_env();
         assert_eq!(std::env::var_os(WEBVIEW2_USER_DATA_FOLDER_ENV), None);
 
-        let config = LaunchConfig {
-            instance: None,
-            data_dir: Some(root.clone()),
-            dev_console_port: None,
-            cdp_port: None,
-            dev_console_cdp_port: None,
-        };
-        let prepared = config.prepare_webview_data_dir().unwrap();
+        let prepared = prepare_webview_data_dir(Some(root.as_path())).unwrap();
         assert_eq!(prepared, Some(root.join("webview2")));
         assert!(root.join("webview2").is_dir());
         assert_eq!(std::env::var_os(WEBVIEW2_USER_DATA_FOLDER_ENV), None);

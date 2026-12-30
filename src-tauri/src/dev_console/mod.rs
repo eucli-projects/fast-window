@@ -143,7 +143,7 @@ fn build_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     let builder = if crate::dev_profile::is_dev_profile() {
         builder
             .additional_browser_args(&dev_console_browser_args())
-            .data_directory(dev_console_data_directory(app))
+            .data_directory(dev_console_data_directory(app)?)
     } else {
         builder
     };
@@ -174,15 +174,15 @@ fn dev_console_url(app: &AppHandle) -> WebviewUrl {
 }
 
 #[cfg(windows)]
-fn dev_console_data_directory(app: &AppHandle) -> PathBuf {
-    let portable = crate::app_local_base_dir(app).join("webview2-dev-console");
-    if std::fs::create_dir_all(&portable).is_ok() {
-        return portable;
-    }
-    app.path()
-        .app_data_dir()
-        .map(|dir| dir.join("webview-dev-console"))
-        .unwrap_or_else(|_| std::env::temp_dir().join("fast-window-dev-console-webview"))
+fn dev_console_data_directory(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = crate::app_local_base_dir(app).join("webview2-dev-console");
+    std::fs::create_dir_all(&dir).map_err(|error| {
+        format!(
+            "创建 Dev 控制台浏览器内核数据目录 {} 失败: {error}",
+            dir.display()
+        )
+    })?;
+    Ok(dir)
 }
 
 #[cfg(test)]
