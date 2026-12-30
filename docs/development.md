@@ -51,7 +51,7 @@ pnpm run host:build:msi -- --keep-version   # 宿主 Windows MSI 安装包（复
 
 ## 自动化验证
 
-本地与云端共享同一套基于根目录 `eucli-run.json` 的只读检查与测试动作清单，既可以通过 `eucli-run` 调用，也可以直接通过纯 Go 跨平台动作执行器 `go -C .dev-tools run ./cmd/run-actions --root ..` 串行执行：
+本地与云端共享同一套基于根目录 `eucli-run.json` 的只读检查与测试动作清单，既可以通过 `eucli-run` 调用，也可以直接通过纯 Go 跨平台动作执行器 `go -C .dev-tools run ./cmd/run-actions --root ..` 顺序或有界并行执行：
 
 ```bash
 go -C .dev-tools run ./cmd/run-actions --root .. --list
@@ -143,4 +143,4 @@ gh run watch --interval 30 --exit-status
 ```
 
 <!-- edm-dep: package.json @ 00eb096e771d -->
-<!-- edm-dep: eucli-run.json @ 382d23a3fdf5 -->
+<!-- edm-dep: eucli-run.json @ 507f6df8b3ec -->
