@@ -14,7 +14,7 @@
 | 项 | CLI 参数 | 环境变量 | 作用 | 不写时 |
 |---|---|---|---|---|
 | `instance` | `--instance` | `FAST_WINDOW_INSTANCE` | 实例名；填写后进入多开隔离模式（托盘带实例标识、不改开机自启、不抢全局热键、不触发托管应用自启） | 按默认宿主启动 |
-| `dataDir` | `--data-dir` | `FAST_WINDOW_DATA_DIR` | 实例根目录（绝对路径），其下放 `data`、`plugins`、`apps`、`webview2` 与 `.fast-window.lock` | 按「程序本体目录（可写时）→ 系统用户目录」依次回退 |
+| `dataDir` | `--data-dir` | `FAST_WINDOW_DATA_DIR` | 实例根目录（绝对路径），其下放 `data`、`plugins`、`apps`、`webview2` 与 `.fast-window.lock` | 启动期一次性裁定并终身冻结（程序本体目录可写并成功持锁则锁定便携目录；仅本体目录只读时落入系统用户目录；运行期绝不重测或跨目录回退） |
 | `devServerPort` | `--port`（仅开发脚本） | `FAST_WINDOW_DEV_SERVER_PORT` | 开发时前端开发服务器（含 `--fast` 预览）的端口 | `1420` |
 | `devConsolePort` | `--dev-console-port` / `--control-port` | `FAST_WINDOW_DEV_CONSOLE_PORT` / `FAST_WINDOW_CONTROL_PORT` | Dev 控制台（本地脚本入口）的端口；显式指定时压过宿主设置，且端口被占用时立即报错退出 | 用宿主设置，再缺省 `47821` |
 | `cdpPort` | `--cdp-port` | `FAST_WINDOW_CDP_PORT` | 可选：主窗口 WebView2 远程调试端口（通过 Host API 直接注入，兼容提权环境） | 不开启远程调试端口 |

@@ -11,7 +11,8 @@
  *
  * 纯 Node ESM，零第三方依赖。
  */
-import { spawnSync } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
+import { promisify } from 'node:util'
 import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
@@ -23,6 +24,7 @@ import {
   createSentinelHome,
   createSession,
   evaluate,
+  findSentinelLeaks,
   isWithin,
   listPageTargets,
   occupyLoopbackPort,
@@ -67,6 +69,8 @@ function assert(condition, message) {
   if (!condition) throw new Error(message)
 }
 
+const execFileAsync = promisify(execFile)
+
 function runFwin(binaryPath, port, args) {
   const result = spawnSync(binaryPath, ['--port', String(port), ...args], {
     encoding: 'utf8',
@@ -78,6 +82,23 @@ function runFwin(binaryPath, port, args) {
     status: result.status,
     stdout: String(result.stdout || ''),
     stderr: String(result.stderr || ''),
+  }
+}
+
+async function runFwinAsync(binaryPath, port, args) {
+  try {
+    const { stdout, stderr } = await execFileAsync(binaryPath, ['--port', String(port), ...args], {
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 20_000,
+    })
+    return { status: 0, stdout: String(stdout || ''), stderr: String(stderr || '') }
+  } catch (err) {
+    return {
+      status: typeof err?.code === 'number' ? err.code : 1,
+      stdout: String(err?.stdout || ''),
+      stderr: String(err?.stderr || err?.message || ''),
+    }
   }
 }
 
@@ -225,8 +246,29 @@ async function runVerification(options) {
       cdpEnv,
       ctrlCli,
       cdpCli,
-    ] = await reserveLoopbackPorts(12)
-    for (const p of [ctrlA, cdpA, ctrlB, cdpB, ctrlLockConflict, cdpLockConflict, ctrlFile, cdpFile, ctrlEnv, cdpEnv, ctrlCli, cdpCli]) {
+      ctrlPortable,
+      cdpPortable,
+      ctrlPortableDup,
+      cdpPortableDup,
+    ] = await reserveLoopbackPorts(16)
+    for (const p of [
+      ctrlA,
+      cdpA,
+      ctrlB,
+      cdpB,
+      ctrlLockConflict,
+      cdpLockConflict,
+      ctrlFile,
+      cdpFile,
+      ctrlEnv,
+      cdpEnv,
+      ctrlCli,
+      cdpCli,
+      ctrlPortable,
+      cdpPortable,
+      ctrlPortableDup,
+      cdpPortableDup,
+    ]) {
       session.trackPort(p)
     }
 
@@ -420,7 +462,138 @@ async function runVerification(options) {
     await procCli.stop()
     log(`PASS host-precedence | CLI(${ctrlCli}) > Env(${ctrlEnv}) > launch.local.json(${ctrlFile})`)
 
-    // 5. 零越界与停机清零
+    // 5. 便携模式（不传 --data-dir）：并发写入零回退、零探测文件、APPDATA 幽灵副本零污染、二次启动锁冲突拒绝
+    const hostDirPortable = canonicalPath(path.join(session.tempDir, 'host-portable'))
+    const hostExePortable = copyHostToDir(binaries.fastWindowExe, hostDirPortable)
+    const sentinelPortable = createSentinelHome(session.rootDir, 'sentinel-portable')
+    const ghostRegistryPath = path.join(
+      sentinelPortable.dirs.appdata,
+      'com.fastwindow.app',
+      'data',
+      '__app',
+      'storage',
+      'registeredApps.json',
+    )
+    const ghostPayload = JSON.stringify(
+      [{ id: 'ghost-dec19', name: 'Ghost Dec19', path: 'C:\\ghost\\ghost.exe', autoStart: false, displayMode: 'default', commands: [] }],
+      null,
+      2,
+    )
+    fs.mkdirSync(path.dirname(ghostRegistryPath), { recursive: true })
+    fs.writeFileSync(ghostRegistryPath, ghostPayload, 'utf8')
+
+    const procPortable = session.spawn(
+      'host-portable',
+      hostExePortable,
+      ['--instance', 'iso-portable', '--dev-console-port', String(ctrlPortable), '--cdp-port', String(cdpPortable)],
+      {
+        cwd: hostDirPortable,
+        env: session.isolatedEnv(
+          { FAST_WINDOW_HOST_PROFILE: 'dev' },
+          { sentinelOverride: sentinelPortable, preserveUserProfile: true },
+        ),
+      },
+    )
+    const portableHealth = await waitForHealth(ctrlPortable, procPortable, 'host-portable')
+    assert(Number(portableHealth.port) === ctrlPortable, `host-portable 控制端口不匹配：${JSON.stringify(portableHealth)}`)
+    await waitForMainCdp(cdpPortable, procPortable, 'host-portable')
+
+    const portableInitialApps = runFwin(binaries.fwDevExe, ctrlPortable, ['apps'])
+    assert(
+      portableInitialApps.status === 0 && !portableInitialApps.stdout.includes('ghost-dec19'),
+      `便携模式误读了 APPDATA 幽灵副本：${portableInitialApps.stdout}`,
+    )
+
+    const portableAppExes = ['port-app-1', 'port-app-2', 'port-app-3'].map((id) =>
+      writeSyntheticApp(path.join(session.tempDir, 'portable-synth-apps'), {
+        dirName: id,
+        id,
+        name: `Portable ${id}`,
+        executable: `${id}.exe`,
+      }),
+    )
+    for (const exe of portableAppExes) {
+      const reg = runFwin(binaries.fwDevExe, ctrlPortable, ['register', exe])
+      assert(reg.status === 0, `便携宿主注册失败：${reg.stderr || reg.stdout}`)
+    }
+
+    // 并发高频读写，验证便携目录锁死绝不抖动到 APPDATA，也不产生 .fast-window.write-test 临时文件
+    const burstResults = await Promise.all([
+      runFwinAsync(binaries.fwDevExe, ctrlPortable, ['app', 'update', 'port-app-1', '--auto-start', 'true']),
+      runFwinAsync(binaries.fwDevExe, ctrlPortable, ['app', 'update', 'port-app-2', '--display-mode', 'window']),
+      runFwinAsync(binaries.fwDevExe, ctrlPortable, ['app', 'update', 'port-app-3', '--name', 'Portable Three']),
+      runFwinAsync(binaries.fwDevExe, ctrlPortable, ['apps']),
+      runFwinAsync(binaries.fwDevExe, ctrlPortable, ['apps']),
+      runFwinAsync(binaries.fwDevExe, ctrlPortable, ['app', 'update', 'port-app-1', '--display-mode', 'window']),
+      runFwinAsync(binaries.fwDevExe, ctrlPortable, ['app', 'update', 'port-app-2', '--auto-start', 'true']),
+      runFwinAsync(binaries.fwDevExe, ctrlPortable, ['apps']),
+    ])
+    for (const result of burstResults) {
+      assert(result.status === 0, `便携宿主并发控制请求失败：${result.stderr || result.stdout}`)
+    }
+
+    const portableAfterApps = runFwin(binaries.fwDevExe, ctrlPortable, ['apps'])
+    assert(
+      portableAfterApps.status === 0 &&
+        portableAfterApps.stdout.includes('port-app-1') &&
+        portableAfterApps.stdout.includes('port-app-2') &&
+        portableAfterApps.stdout.includes('port-app-3') &&
+        !portableAfterApps.stdout.includes('ghost-dec19'),
+      `便携宿主并发读写后注册表异常：${portableAfterApps.stdout}`,
+    )
+
+    const portableTopEntries = fs.readdirSync(hostDirPortable)
+    assert(portableTopEntries.includes('.fast-window.lock'), '便携目录缺少 .fast-window.lock')
+    assert(
+      !portableTopEntries.some((name) => name.startsWith('.fast-window.write-test')),
+      `便携目录出现了禁止的探测文件：${JSON.stringify(portableTopEntries)}`,
+    )
+    assert(
+      fs.readFileSync(ghostRegistryPath, 'utf8') === ghostPayload,
+      'APPDATA 幽灵副本内容被便携宿主意外改动',
+    )
+
+    // 同便携目录再启第二份实例（不传 --data-dir）：必须以 FAST_WINDOW_DATA_DIR_IN_USE 拒绝，绝不回退 APPDATA
+    const procPortableDup = session.spawn(
+      'host-portable-dup',
+      hostExePortable,
+      ['--instance', 'iso-portable-dup', '--dev-console-port', String(ctrlPortableDup), '--cdp-port', String(cdpPortableDup)],
+      {
+        cwd: hostDirPortable,
+        env: session.isolatedEnv(
+          { FAST_WINDOW_HOST_PROFILE: 'dev' },
+          { sentinelOverride: sentinelPortable, preserveUserProfile: true },
+        ),
+      },
+    )
+    const portableDupExit = await procPortableDup.waitExit({ timeoutMs: 15_000 })
+    assert(portableDupExit.code !== 0, '同便携目录第二份宿主预期非零退出，实际为 0')
+    assert(
+      (procPortableDup.stderr() + procPortableDup.stdout()).includes('FAST_WINDOW_DATA_DIR_IN_USE'),
+      `便携目录二次启动未报 FAST_WINDOW_DATA_DIR_IN_USE：\n${procPortableDup.stderr() || procPortableDup.stdout()}`,
+    )
+    assert(
+      !fs.existsSync(path.join(sentinelPortable.dirs.appdata, 'com.fastwindow.app', '.fast-window.lock')),
+      '便携目录锁冲突时绝不能回退并在 APPDATA 建锁',
+    )
+
+    await procPortable.stop()
+
+    const expectedGhostRel = 'appdata/com.fastwindow.app/data/__app/storage/registeredApps.json'
+    const unexpectedPortableLeaks = findSentinelLeaks(sentinelPortable).filter((rel) => {
+      const normalized = rel.toLowerCase()
+      return (
+        normalized !== expectedGhostRel.toLowerCase() &&
+        !expectedGhostRel.toLowerCase().startsWith(`${normalized}/`)
+      )
+    })
+    assert(
+      unexpectedPortableLeaks.length === 0,
+      `便携模式向哨兵主目录越界写入（共 ${unexpectedPortableLeaks.length} 项）：${JSON.stringify(unexpectedPortableLeaks)}`,
+    )
+    log('PASS host-portable-frozen-base-dir | zero-probe, zero-appdata-drift, duplicate-rejected')
+
+    // 6. 零越界与停机清零
     await session.stopAll()
     await session.assertTrackedPortsClosed()
 

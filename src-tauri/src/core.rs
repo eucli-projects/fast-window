@@ -1,5 +1,10 @@
+use std::io::ErrorKind;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+static WRITE_TEST_SEQ: AtomicU64 = AtomicU64::new(0);
+const MAX_WRITE_TEST_ATTEMPTS: usize = 16;
 
 pub(crate) fn is_http_url(url: &str) -> bool {
     let u = url.trim();
@@ -81,19 +86,26 @@ pub(crate) fn rand_u32(seed: u64) -> u32 {
 }
 
 pub(crate) fn is_dir_writable(dir: &Path) -> bool {
-    let test = dir.join(".fast-window.write-test");
-    match std::fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(&test)
-    {
-        Ok(_) => {
-            let _ = std::fs::remove_file(&test);
-            true
+    let pid = std::process::id();
+    for _ in 0..MAX_WRITE_TEST_ATTEMPTS {
+        let seq = WRITE_TEST_SEQ.fetch_add(1, Ordering::Relaxed);
+        let probe = dir.join(format!(".fast-window.write-test.{pid}.{seq}.tmp"));
+        match std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&probe)
+        {
+            Ok(file) => {
+                // Windows NTFS 下必须先显式关闭句柄再删文件，避免产生 STATUS_DELETE_PENDING 窗口。
+                drop(file);
+                let _ = std::fs::remove_file(&probe);
+                return true;
+            }
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+            Err(_) => return false,
         }
-        Err(_) => false,
     }
+    false
 }
 
 #[cfg(test)]
@@ -172,5 +184,85 @@ mod property_tests {
             assert_eq!(normalized, "a", "raw={raw:?}");
             assert_eq!(normalize_zip_name(&normalized), normalized);
         }
+    }
+
+    #[test]
+    fn is_dir_writable_survives_high_concurrency_without_false_negatives_or_leftovers() {
+        use super::is_dir_writable;
+        use std::sync::{Arc, Barrier};
+
+        let root = std::env::temp_dir().join(format!(
+            "fast-window-writable-concurrency-test-{}-{}",
+            std::process::id(),
+            super::now_ms()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+
+        let thread_count = 16usize;
+        let iterations = 150usize;
+        let barrier = Arc::new(Barrier::new(thread_count));
+        let dir = Arc::new(root.clone());
+
+        let handles: Vec<_> = (0..thread_count)
+            .map(|_| {
+                let barrier = Arc::clone(&barrier);
+                let dir = Arc::clone(&dir);
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    let mut failures = 0usize;
+                    for _ in 0..iterations {
+                        if !is_dir_writable(&dir) {
+                            failures += 1;
+                        }
+                    }
+                    failures
+                })
+            })
+            .collect();
+
+        let total_failures: usize = handles
+            .into_iter()
+            .map(|h| h.join().expect("worker thread panicked"))
+            .sum();
+
+        let leftovers: Vec<String> = std::fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .collect();
+
+        let _ = std::fs::remove_dir_all(&root);
+
+        assert_eq!(
+            total_failures, 0,
+            "并发检测可写目录出现 {total_failures} 次假阴性（Windows 共享探测文件 DELETE_PENDING 竞态）"
+        );
+        assert!(
+            leftovers.is_empty(),
+            "检测结束后不应在目标目录残留任何探测文件: {leftovers:?}"
+        );
+    }
+
+    #[test]
+    fn is_dir_writable_rejects_missing_dir_and_regular_file() {
+        use super::is_dir_writable;
+
+        let root = std::env::temp_dir().join(format!(
+            "fast-window-writable-negative-test-{}-{}",
+            std::process::id(),
+            super::now_ms()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+
+        let missing = root.join("does-not-exist");
+        assert!(!is_dir_writable(&missing));
+
+        let regular_file = root.join("file.txt");
+        std::fs::write(&regular_file, b"x").unwrap();
+        assert!(!is_dir_writable(&regular_file));
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

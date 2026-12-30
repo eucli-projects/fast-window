@@ -2,7 +2,7 @@
 
 # verify-host-isolation：宿主完整自隔离自检器
 
-基于仓内零外部依赖实例管理底座（`.dev-tools/common/node-cdp/`）的完整隔离自检器，不依赖外部租约服务，自动校验 `fast-window.exe` 在真实 Windows 进程下的 5 项硬隔离事实。
+基于仓内零外部依赖实例管理底座（`.dev-tools/common/node-cdp/`）的完整隔离自检器，不依赖外部租约服务，自动校验 `fast-window.exe` 在真实 Windows 进程下的 6 项硬隔离事实。
 
 ## 入口
 
@@ -19,7 +19,8 @@ node .dev-tools/general-verification-tools/verify-host-isolation/run.mjs --skip-
 2. **数据目录独占锁冲突拒绝**：向运行中宿主的数据目录再启动第二份实例，确认非零退出并输出 `FAST_WINDOW_DATA_DIR_IN_USE`，且既有实例保持健康；
 3. **控制端口冲突显式拒绝**：先占住一个回环端口再启动宿主，确认非零退出并输出 `FAST_WINDOW_CONTROL_PORT_IN_USE`；
 4. **参数覆盖优先级**：验证 `CLI > Env > launch.local.json > 默认值`，被覆盖的低优先级目录不会被创建；
-5. **零越界与停机清零**：全部监听端口关闭、残留进程为 0、哨兵用户主目录（`HOME` / `XDG_*` / `APPDATA` / `LOCALAPPDATA`）全空、源码工作区 `git status` 与禁止运行期目录零污染。
+5. **便携模式冻结与零跨目录回退**：不传 `--data-dir` 直接在可写程序目录启动真实宿主，并在哨兵 `APPDATA` 预埋过期注册表幽灵副本，验证并发高频读写零探测临时文件、零读取/污染 `APPDATA`，且同目录二次启动以 `FAST_WINDOW_DATA_DIR_IN_USE` 拒绝而绝不回退 `APPDATA`；
+6. **零越界与停机清零**：全部监听端口关闭、残留进程为 0、哨兵用户主目录（`HOME` / `XDG_*` / `APPDATA` / `LOCALAPPDATA`）全空、源码工作区 `git status` 与禁止运行期目录零污染。
 
 ## 单元测试
 

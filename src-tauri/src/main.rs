@@ -149,13 +149,14 @@ fn main() {
         }
     };
     launch_config::sanitize_webview_env();
-    if let Some(base_dir) = launch.portable_base_dir() {
-        if let Err(error) = data_dir_lock::acquire(&base_dir) {
+    let early_base_dir = match workspace::init_early_host_base_dir(launch) {
+        Ok(dir) => dir,
+        Err(error) => {
             eprintln!("[fast-window] {error}");
             std::process::exit(1);
         }
-    }
-    if let Err(error) = launch.prepare_webview_data_dir() {
+    };
+    if let Err(error) = launch_config::prepare_webview_data_dir(early_base_dir.as_deref()) {
         eprintln!("[fast-window] {error}");
         std::process::exit(1);
     }

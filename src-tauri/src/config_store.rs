@@ -24,29 +24,22 @@ fn read_json_map_opt(path: &Path) -> Option<Map<String, Value>> {
     }
 }
 
-fn read_app_config_map_unlocked(app: &tauri::AppHandle) -> Map<String, Value> {
-    let p = app_config_path(app);
-    if let Some(map) = read_json_map_opt(&p) {
+fn read_app_config_map_at_unlocked(primary: &Path, legacy: &Path) -> Map<String, Value> {
+    if let Some(map) = read_json_map_opt(primary) {
         return map;
     }
-    let legacy = app_config_legacy_path(app);
-    read_json_map_opt(&legacy).unwrap_or_default()
-}
-
-fn write_app_config_map_unlocked(
-    app: &tauri::AppHandle,
-    map: &Map<String, Value>,
-) -> Result<(), String> {
-    let p = app_config_path(app);
-    crate::json_file::write_pretty_unlocked(&p, &Value::Object(map.clone()))
+    read_json_map_opt(legacy).unwrap_or_default()
 }
 
 pub(crate) fn read_app_config_map(app: &tauri::AppHandle) -> Map<String, Value> {
     let lock = crate::storage_lock_for(crate::APP_STORAGE_ID);
     let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-    let p = app_config_path(app);
-    crate::json_file::with_exclusive_path(&p, || Ok(read_app_config_map_unlocked(app)))
-        .unwrap_or_else(|e| panic!("锁定宿主配置失败: {e}"))
+    let primary = app_config_path(app);
+    let legacy = app_config_legacy_path(app);
+    crate::json_file::with_exclusive_path(&primary, || {
+        Ok(read_app_config_map_at_unlocked(&primary, &legacy))
+    })
+    .unwrap_or_else(|e| panic!("锁定宿主配置失败: {e}"))
 }
 
 pub(crate) fn update_app_config_map<T>(
@@ -55,12 +48,13 @@ pub(crate) fn update_app_config_map<T>(
 ) -> Result<T, String> {
     let lock = crate::storage_lock_for(crate::APP_STORAGE_ID);
     let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-    let p = app_config_path(app);
+    let primary = app_config_path(app);
+    let legacy = app_config_legacy_path(app);
 
-    crate::json_file::with_exclusive_path(&p, || {
-        let mut map = read_app_config_map_unlocked(app);
+    crate::json_file::with_exclusive_path(&primary, || {
+        let mut map = read_app_config_map_at_unlocked(&primary, &legacy);
         let result = update(&mut map)?;
-        write_app_config_map_unlocked(app, &map)?;
+        crate::json_file::write_pretty_unlocked(&primary, &Value::Object(map))?;
         Ok(result)
     })
 }

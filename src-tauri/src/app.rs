@@ -206,6 +206,9 @@ fn create_main_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, St
 pub(crate) fn builder_tail(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     builder
         .setup(|app| {
+            crate::workspace::finalize_host_base_dir_on_setup(app.handle())
+                .map_err(std::io::Error::other)?;
+
             app.manage(WindowState::default());
             app.manage(Arc::new(TaskManagerState::default()));
             app.manage(Arc::new(ClipboardWatchManagerState::default()));
@@ -225,9 +228,6 @@ pub(crate) fn builder_tail(builder: tauri::Builder<tauri::Wry>) -> tauri::Builde
                 lifecycle.clone(),
             )
             .map_err(std::io::Error::other)?;
-
-            crate::data_dir_lock::acquire(&crate::app_local_base_dir(app.handle()))
-                .map_err(std::io::Error::other)?;
 
             // 宿主数据迁移必须早于任何宿主配置读取，避免启动阶段用旧位置/默认值初始化状态。
             let _ = migrations::migrate_host_files_into_app_dir(app.handle());
