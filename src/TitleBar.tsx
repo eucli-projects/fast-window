@@ -1,4 +1,4 @@
-import { Box, Button, IconButton, Typography } from '@mui/material'
+import { Box, IconButton, Typography } from '@mui/material'
 import { alpha } from '@mui/material/styles'
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded'
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
@@ -15,7 +15,7 @@ import AppsRoundedIcon from '@mui/icons-material/AppsRounded'
 import NavigateBeforeRoundedIcon from '@mui/icons-material/NavigateBeforeRounded'
 import NavigateNextRoundedIcon from '@mui/icons-material/NavigateNextRounded'
 import type { PluginBrowseLayout } from './constants'
-import { hostButtonSx } from './components/hostUiStyles'
+import HostUpdateTitleBadge from './components/HostUpdateTitleBadge'
 
 export interface TitleBarProps {
   title: string
@@ -39,6 +39,7 @@ export interface TitleBarProps {
   browseLayout?: PluginBrowseLayout
   onToggleBrowseLayout?: () => void
   hostUpdateVersion?: string
+  onOpenHostUpdate?: () => void
   onDismissHostUpdate?: () => void
 }
 
@@ -65,6 +66,7 @@ export default function TitleBar(props: TitleBarProps) {
     browseLayout,
     onToggleBrowseLayout,
     hostUpdateVersion,
+    onOpenHostUpdate,
     onDismissHostUpdate,
   } = props
   return (
@@ -184,29 +186,12 @@ export default function TitleBar(props: TitleBarProps) {
         </Box>
       ) : null}
 
-      {!onBack && hostUpdateVersion && onDismissHostUpdate ? (
-        <Button
-          size="small"
-          variant="contained"
-          color="warning"
-          data-tauri-drag-region="false"
-          onClick={onDismissHostUpdate}
-          aria-label={`新版本 ${hostUpdateVersion} 可用，点击隐藏提示`}
-          sx={{
-            ...hostButtonSx,
-            position: 'absolute',
-            left: 8,
-            minHeight: 24,
-            height: 24,
-            px: 1,
-            fontSize: 12,
-            fontWeight: 700,
-            textTransform: 'none',
-            WebkitAppRegion: 'no-drag',
-          }}
-        >
-          新版本 v{hostUpdateVersion} 可用
-        </Button>
+      {!onBack && hostUpdateVersion && onOpenHostUpdate && onDismissHostUpdate ? (
+        <HostUpdateTitleBadge
+          version={hostUpdateVersion}
+          onOpen={onOpenHostUpdate}
+          onDismiss={onDismissHostUpdate}
+        />
       ) : null}
 
       <Typography

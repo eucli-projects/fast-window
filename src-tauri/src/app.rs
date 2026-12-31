@@ -286,6 +286,17 @@ pub(crate) fn builder_tail(builder: tauri::Builder<tauri::Wry>) -> tauri::Builde
             // 宿主私有 KV 迁移：插件数据由插件自行调用 storage.migrate 处理。
             let _ = migrations::migrate_plugin_storage(app.handle(), APP_STORAGE_ID);
 
+            // 宿主定期更新检查调度器：由 Rust 后台按配置间隔触发事件，不受 WebView 隐藏节流影响。
+            let initial_update_schedule =
+                crate::host_update_scheduler::load_initial_schedule_config(app.handle());
+            let update_scheduler = Arc::new(
+                crate::host_update_scheduler::HostUpdateSchedulerState::new(
+                    initial_update_schedule,
+                ),
+            );
+            app.manage(update_scheduler.clone());
+            update_scheduler.spawn_on(app.handle().clone());
+
             // Release：把 MSI 随包的内置插件“种子”拷到可写的插件目录（仅拷缺失项，不覆盖用户已有插件）。
             // Release/MSI：不再做任何随包插件初始化（纯净宿主）。
 

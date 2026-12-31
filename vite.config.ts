@@ -18,10 +18,31 @@ const BROWSER_DIRECT_ALIASES: Record<string, string> = {
   '@tauri-apps/plugin-global-shortcut': path.join(ROOT_DIR, 'src/host/browserDirect/globalShortcut.ts'),
 }
 
+const HOST_UPDATE_CATALOG_PROD = path.resolve(ROOT_DIR, 'src/host/hostUpdateCatalog.ts')
+const HOST_UPDATE_CATALOG_DIRECT = path.resolve(ROOT_DIR, 'src/host/browserDirect/hostUpdateCatalog.ts')
+
+function sameFsPath(a: string, b: string): boolean {
+  const normA = path.resolve(a)
+  const normB = path.resolve(b)
+  return process.platform === 'win32'
+    ? normA.toLowerCase() === normB.toLowerCase()
+    : normA === normB
+}
+
 function browserDirectMetadataPlugin(): Plugin {
   return {
     name: 'fast-window-browser-direct-metadata',
     apply: 'serve',
+    enforce: 'pre',
+    resolveId(source, importer) {
+      if (!importer || !source.startsWith('.')) return null
+      const cleanImporter = importer.split('?')[0]
+      const base = path.resolve(path.dirname(cleanImporter), source)
+      if (sameFsPath(base, HOST_UPDATE_CATALOG_PROD) || sameFsPath(`${base}.ts`, HOST_UPDATE_CATALOG_PROD)) {
+        return HOST_UPDATE_CATALOG_DIRECT
+      }
+      return null
+    },
     configureServer(server) {
       server.middlewares.use('/__fast_window_dev_endpoint', (request, response) => {
         if (request.method !== 'GET') {

@@ -32,6 +32,11 @@ pub(crate) fn request_host_shutdown(app: AppHandle) {
         return;
     }
 
+    if let Some(scheduler) =
+        app.try_state::<Arc<crate::host_update_scheduler::HostUpdateSchedulerState>>()
+    {
+        scheduler.shutdown();
+    }
     persist_host_window_state(&app);
     tauri::async_runtime::spawn(async move {
         stop_host_managed_apps(&app).await;

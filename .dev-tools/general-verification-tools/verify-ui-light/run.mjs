@@ -255,6 +255,57 @@ async function runVerification(startedAt) {
       description: '从商店返回主页',
     })
 
+    // 宿主定期更新徽章预览链路：验证左侧醒目胶囊展示、点击跳转宿主更新、频率切换与 × 独立忽略。
+    const previewUrl = `${baseUrl}?previewHostUpdate=1.11.0`
+    await navigate(connection, previewUrl, { timeoutMs: 30_000 })
+    await waitForExpression(
+      connection,
+      `!!document.querySelector('[data-testid="host-update-badge"]')
+        && (document.querySelector('[data-testid="host-update-badge"]')?.textContent || '').includes('发现新版本 v1.11.0')`,
+      { timeoutMs: 15_000, description: '顶部栏左侧显示新版本胶囊徽章' },
+    )
+    pass('host update badge mount', 'version=1.11.0')
+
+    await clickByAriaLabel(connection, '发现新版本 v1.11.0，点击前往宿主更新')
+    await waitForExpression(
+      connection,
+      `!!document.querySelector('[data-testid="host-update-panel"]')
+        && (document.body.innerText || '').includes('可更新到 v1.11.0')`,
+      { timeoutMs: 10_000, description: '点击胶囊主体直达设置-宿主更新面板' },
+    )
+    pass('host update badge jump', 'opened settings -> host update panel')
+
+    await clickByText(connection, '[role="tab"]', '常规')
+    await waitForExpression(
+      connection,
+      `!!document.querySelector('[data-testid="settings-host-auto-update-card"]')
+        && (document.body.innerText || '').includes('自动定期检查宿主更新')`,
+      { timeoutMs: 10_000, description: '设置页常规面板展示自动定期检查宿主更新卡片' },
+    )
+    await clickByAriaLabel(connection, '每 30 分钟')
+    await waitForExpression(
+      connection,
+      `document.querySelector('[aria-label="每 30 分钟"]')?.getAttribute('aria-pressed') === 'true'`,
+      { timeoutMs: 10_000, description: '切换宿主更新检查频率为 30 分钟' },
+    )
+    pass('host update interval switch', 'selected=30m')
+
+    await clickByAriaLabel(connection, '返回')
+    await waitForExpression(
+      connection,
+      `!!document.querySelector('[data-testid="host-update-badge-dismiss"]')`,
+      { timeoutMs: 10_000, description: '返回主页后徽章保持可见' },
+    )
+    await clickByAriaLabel(connection, '忽略版本 v1.11.0')
+    await waitForExpression(
+      connection,
+      `!document.querySelector('[data-testid="host-update-badge"]')
+        && !!document.querySelector('input[aria-label=${JSON.stringify(SEARCH_LABEL)}]')`,
+      { timeoutMs: 10_000, description: '点击 × 忽略当前版本且不误跳设置' },
+    )
+    pass('host update badge dismiss', 'dismissed without navigation')
+    report.steps.push({ step: 'host-update-badge', status: 'pass', version: '1.11.0' })
+
     report.consoleErrors = diagnostics.consoleErrors.slice()
     report.consoleWarnings = diagnostics.consoleWarnings.slice()
     report.pageErrors = diagnostics.pageErrors.slice()

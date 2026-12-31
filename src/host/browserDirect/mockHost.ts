@@ -1,9 +1,18 @@
 // 浏览器直连档的宿主应答场景。
 //
-// 这里只提供「现役界面链路演练」所需的最小、确定性的只读事实：
-// 主页应用条目、宿主设置默认值与壁纸默认值。
+// 这里只提供「现役界面链路演练」所需的最小、确定性的只读与内存会话事实：
+// 主页应用条目、宿主设置默认值、宿主更新预览态与壁纸默认值。
 // 任何未登记的命令都直接拒绝，绝不静默返回空值——
 // 否则界面会把「没实现」伪装成「宿主说没有」，验证就失去意义。
+
+import {
+  DEFAULT_HOST_UPDATE_CHECK_INTERVAL_MINUTES,
+  HOST_UPDATE_CHECK_INTERVAL_PRESETS,
+} from '../../hostUpdate/hostUpdatePolicy'
+import {
+  parseBrowserDirectPreviewHostUpdate,
+  readCurrentBrowserDirectPreviewHostUpdate,
+} from './previewHostUpdate'
 
 type InvokeArgs = Record<string, unknown> | undefined
 type InvokeHandler = (args: InvokeArgs) => Promise<unknown>
@@ -46,19 +55,67 @@ const DEFAULT_WALLPAPER = {
   view: { x: 50, y: 50, scale: 1 },
 }
 
+const mockStorage = new Map<string, unknown>()
+let mockStorageInitialized = false
+
+function storageCompositeKey(args: InvokeArgs): string {
+  const pluginId = typeof args?.pluginId === 'string' && args.pluginId ? args.pluginId : '__app'
+  const key = typeof args?.key === 'string' ? args.key : ''
+  return `${pluginId}:${key}`
+}
+
+function seedMockStorage(previewEnabled: boolean): void {
+  mockStorage.clear()
+  mockStorage.set('__app:pluginBrowseLayout', 'list')
+  mockStorage.set('__app:hostAutoUpdateCheckEnabled', previewEnabled)
+  mockStorage.set('__app:hostAutoUpdateCheckIntervalMinutes', DEFAULT_HOST_UPDATE_CHECK_INTERVAL_MINUTES)
+  mockStorage.set('__app:hostUpdateDismissedVersion', null)
+  mockStorageInitialized = true
+}
+
+function ensureMockStorageInitialized(): void {
+  if (mockStorageInitialized) return
+  seedMockStorage(readCurrentBrowserDirectPreviewHostUpdate() !== null)
+}
+
+export function resetMockHostStateForTest(search = ''): void {
+  seedMockStorage(parseBrowserDirectPreviewHostUpdate(search) !== null)
+}
+
 function value(payload: unknown): Promise<unknown> {
   return Promise.resolve(payload)
 }
 
 function readStorageValue(args: InvokeArgs): Promise<unknown> {
-  switch (args?.key) {
-    case 'pluginBrowseLayout':
-      return value('list')
-    case 'hostAutoUpdateCheckEnabled':
-      return value(false)
-    default:
-      return value(null)
+  ensureMockStorageInitialized()
+  const key = storageCompositeKey(args)
+  return value(mockStorage.has(key) ? mockStorage.get(key) : null)
+}
+
+function writeStorageValue(args: InvokeArgs): Promise<unknown> {
+  ensureMockStorageInitialized()
+  mockStorage.set(storageCompositeKey(args), args?.value ?? null)
+  return value(null)
+}
+
+function removeStorageValue(args: InvokeArgs): Promise<unknown> {
+  ensureMockStorageInitialized()
+  mockStorage.delete(storageCompositeKey(args))
+  return value(null)
+}
+
+function configureHostUpdateSchedule(args: InvokeArgs): Promise<unknown> {
+  const enabled = Boolean(args?.enabled)
+  const rawInterval = args?.intervalMinutes
+  const intervalMinutes =
+    typeof rawInterval === 'number' &&
+    HOST_UPDATE_CHECK_INTERVAL_PRESETS.includes(rawInterval as (typeof HOST_UPDATE_CHECK_INTERVAL_PRESETS)[number])
+      ? rawInterval
+      : null
+  if (intervalMinutes === null) {
+    return Promise.reject(new Error(`宿主更新检查间隔仅支持 30、60 或 360 分钟，收到：${String(rawInterval)}`))
   }
+  return value({ enabled, intervalMinutes })
 }
 
 function storeAppStates(args: InvokeArgs): Promise<unknown> {
@@ -98,8 +155,9 @@ const HANDLERS: Record<string, InvokeHandler> = {
   list_plugins: () => value([]),
   get_plugin_icon_overrides: () => value({}),
   storage_get: readStorageValue,
-  storage_set: () => value(null),
-  storage_remove: () => value(null),
+  storage_set: writeStorageValue,
+  storage_remove: removeStorageValue,
+  host_update_schedule_configure: configureHostUpdateSchedule,
   app_registry_save: () => value(null),
   app_registry_add: () => value(null),
   app_registry_replace: () => value(null),

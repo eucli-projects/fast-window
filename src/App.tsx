@@ -25,8 +25,7 @@ import {
 } from './components/AppHomeShellParts'
 import { hostTextFieldSx } from './components/hostUiStyles'
 import TitleBar from './TitleBar'
-import { getHostAutoUpdateCheckEnabled, HOST_AUTO_UPDATE_CHECK_SETTINGS_CHANGED_EVENT } from './hostUpdate/hostUpdatePreferences'
-import { useHostUpdateCheck } from './hostUpdate/useHostUpdateCheck'
+import { useHostAutoUpdateController } from './hostUpdate/useHostUpdateCheck'
 import PluginListView from './PluginListView'
 import PluginDetailDialog from './PluginDetailDialog'
 import PluginUninstallDialog, { type PluginUninstallDialogState } from './PluginUninstallDialog'
@@ -88,9 +87,16 @@ function App() {
   const { apps: registeredApps, load: loadRegisteredApps, add: addRegisteredApp, replace: replaceRegisteredApp, remove: removeRegisteredApp, update: updateRegisteredApp } = registeredAppsCtx
   const [registeredAppStatuses, setRegisteredAppStatuses] = useState<Record<string, AppStatus>>({})
   const [appVersion, setAppVersion] = useState('')
-  const [hostUpdatePromptDismissed, setHostUpdatePromptDismissed] = useState(false)
-  const hostAutoUpdateCheckStartedRef = useRef(false)
-  const { state: hostUpdateState, check: checkHostUpdate } = useHostUpdateCheck(appVersion)
+  const {
+    checkState: hostUpdateState,
+    check: checkHostUpdate,
+    prompt: hostUpdatePrompt,
+    dismissPrompt: dismissHostUpdatePrompt,
+  } = useHostAutoUpdateController(appVersion)
+  const [settingsTarget, setSettingsTarget] = useState<{ initialTab: 'general' | 'about'; focusHostUpdate: boolean }>({
+    initialTab: 'general',
+    focusHostUpdate: false,
+  })
 
   const registeredAppPlugins: Plugin[] = useMemo(() => {
     return buildRegisteredAppListItems(registeredApps, registeredAppStatuses)
@@ -160,30 +166,6 @@ function App() {
     void loadRegisteredApps()
     void loadBrowseLayout()
     void wallpaperCtx.load()
-  }, [])
-
-  useEffect(() => {
-    if (!appVersion) return
-    if (hostAutoUpdateCheckStartedRef.current) return
-    hostAutoUpdateCheckStartedRef.current = true
-
-    void (async () => {
-      const enabled = await getHostAutoUpdateCheckEnabled()
-      if (!enabled) return
-      setHostUpdatePromptDismissed(false)
-      await checkHostUpdate()
-    })().catch(error => {
-      console.warn('[host-update] automatic check failed:', error)
-    })
-  }, [appVersion, checkHostUpdate])
-
-  useEffect(() => {
-    const onSettingsChanged = (event: Event) => {
-      const custom = event as CustomEvent<{ enabled?: unknown }>
-      if (custom.detail?.enabled === false) setHostUpdatePromptDismissed(true)
-    }
-    window.addEventListener(HOST_AUTO_UPDATE_CHECK_SETTINGS_CHANGED_EVENT, onSettingsChanged)
-    return () => window.removeEventListener(HOST_AUTO_UPDATE_CHECK_SETTINGS_CHANGED_EVENT, onSettingsChanged)
   }, [])
 
   // Wallpaper change listener
@@ -715,6 +697,7 @@ function App() {
   const closeActiveView = () => {
     setActivePlugin(null)
     setActiveHostPage(null)
+    setSettingsTarget({ initialTab: 'general', focusHostUpdate: false })
   }
   const blockListShortcutActivationLeak = useCallback((e: React.KeyboardEvent) => {
     if (showContentView) return
@@ -735,7 +718,6 @@ function App() {
   )
   const titlebarOpacity = hostAppearance.titlebarOpacity
   const titlebarBlur = hostAppearance.titlebarBlur
-  const hostUpdatePrompt = hostUpdateState.kind === 'available' && !hostUpdatePromptDismissed ? hostUpdateState.update : null
 
   const wallpaperLayer = (
     <AppWallpaperLayer
@@ -755,7 +737,13 @@ function App() {
   const activeRegisteredApp = registeredAppFromListItem(registeredApps, activePluginId)
   const openHostPage = (page: HostPageId) => {
     setActivePlugin(null)
+    if (page === 'settings') setSettingsTarget({ initialTab: 'general', focusHostUpdate: false })
     setActiveHostPage(page)
+  }
+  const openHostUpdateSettings = () => {
+    setActivePlugin(null)
+    setSettingsTarget({ initialTab: 'about', focusHostUpdate: true })
+    setActiveHostPage('settings')
   }
 
   const renderHostPage = (page: HostPageId) => {
@@ -777,6 +765,10 @@ function App() {
           onUpdateRegisteredApp={updateRegisteredApp}
           appRegistrationEditRequest={appRegistrationEditRequest}
           onAppRegistrationEditRequestHandled={handleAppRegistrationEditRequestHandled}
+          initialTab={settingsTarget.initialTab}
+          focusHostUpdate={settingsTarget.focusHostUpdate}
+          hostUpdateState={hostUpdateState}
+          onCheckHostUpdate={checkHostUpdate}
         />
       )
     }
@@ -877,7 +869,8 @@ function App() {
                 onStore={reorderMode ? undefined : () => openHostPage('store')}
                 onAppBackground={reorderMode ? undefined : () => openHostPage('appBackground')}
                 hostUpdateVersion={hostUpdatePrompt?.version}
-                onDismissHostUpdate={hostUpdatePrompt ? () => setHostUpdatePromptDismissed(true) : undefined}
+                onOpenHostUpdate={hostUpdatePrompt ? openHostUpdateSettings : undefined}
+                onDismissHostUpdate={hostUpdatePrompt ? dismissHostUpdatePrompt : undefined}
               />
             )}
 

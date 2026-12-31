@@ -23,6 +23,7 @@ import HostUpdatePanel from './HostUpdatePanel'
 import HostDevToolsPanel from './HostDevToolsPanel'
 import HostCliControlPanel from './HostCliControlPanel'
 import SettingsAppearanceTab from './settings/SettingsAppearanceTab'
+import SettingsHostUpdateCard from './settings/SettingsHostUpdateCard'
 import SettingsPluginsTab from './settings/SettingsPluginsTab'
 import SettingsShortcutTab from './settings/SettingsShortcutTab'
 import SettingsWebviewTab from './settings/SettingsWebviewTab'
@@ -50,7 +51,19 @@ import {
 } from './hostUiStyles'
 import { useHostAppearance } from './hostAppearance'
 import { hostToast } from '../host/hostPrimitives'
-import { getHostAutoUpdateCheckEnabled, setHostAutoUpdateCheckEnabled } from '../hostUpdate/hostUpdatePreferences'
+import type { HostUpdateCheckResult } from '../hostUpdate/hostUpdateClient'
+import {
+  DEFAULT_HOST_UPDATE_CHECK_INTERVAL_MINUTES,
+  formatHostUpdateIntervalLabel,
+  type HostAutoUpdatePreferences,
+  type HostUpdateCheckIntervalMinutes,
+} from '../hostUpdate/hostUpdatePolicy'
+import {
+  getHostAutoUpdatePreferences,
+  setHostAutoUpdateCheckEnabled,
+  setHostAutoUpdateCheckIntervalMinutes,
+} from '../hostUpdate/hostUpdatePreferences'
+import type { HostUpdateCheckState } from '../hostUpdate/useHostUpdateCheck'
 import { buildShortcutFromEvent, pauseShortcutRecordingGuards, resumeShortcutRecordingGuards } from '../shortcuts'
 import { getPluginAssetMime, isDataImageUrl, resolveLocalPluginIconPath } from '../plugins/pluginIcon'
 import AppRegistrationPanel from '../apps/AppRegistrationPanel'
@@ -116,6 +129,10 @@ export default function SettingsView(props: {
   onUpdateRegisteredApp?: (id: string, patch: RegisteredAppUpdatePatch) => void
   appRegistrationEditRequest?: AppRegistrationEditRequest | null
   onAppRegistrationEditRequestHandled?: (requestId: number) => void
+  initialTab?: 'general' | 'about'
+  focusHostUpdate?: boolean
+  hostUpdateState: HostUpdateCheckState
+  onCheckHostUpdate: () => Promise<HostUpdateCheckResult | null>
 }) {
   const {
     onBack,
@@ -133,6 +150,10 @@ export default function SettingsView(props: {
     onUpdateRegisteredApp = () => {},
     appRegistrationEditRequest = null,
     onAppRegistrationEditRequestHandled,
+    initialTab = 'general',
+    focusHostUpdate = false,
+    hostUpdateState,
+    onCheckHostUpdate,
   } = props
   const [dataDir, setDataDir] = useState<string>('')
   const [pluginsDir, setPluginsDir] = useState<string>('')
@@ -153,7 +174,11 @@ export default function SettingsView(props: {
   const [recordingPresetIndex, setRecordingPresetIndex] = useState<number | null>(null)
   const [autoStart, setAutoStart] = useState<AutoStartStatus>({ supported: false, enabled: false, scope: 'unknown' })
   const [autoStartSaving, setAutoStartSaving] = useState(false)
-  const [hostAutoUpdateCheckEnabled, setHostAutoUpdateCheckEnabledState] = useState(false)
+  const [hostAutoUpdatePrefs, setHostAutoUpdatePrefs] = useState<HostAutoUpdatePreferences>({
+    enabled: false,
+    intervalMinutes: DEFAULT_HOST_UPDATE_CHECK_INTERVAL_MINUTES,
+    dismissedVersion: null,
+  })
   const [hostAutoUpdateCheckSaving, setHostAutoUpdateCheckSaving] = useState(false)
   const [mainWindowMode, setMainWindowMode] = useState<MainWindowFocusMode>('autoHide')
   const [mainWindowModeSaving, setMainWindowModeSaving] = useState(false)
@@ -161,7 +186,10 @@ export default function SettingsView(props: {
   const [modeShortcutInput, setModeShortcutInput] = useState<string>('')
   const [modeShortcutSaving, setModeShortcutSaving] = useState(false)
   const [modeShortcutRecording, setModeShortcutRecording] = useState(false)
-  const [tabIndex, setTabIndex] = useState(TAB_GENERAL)
+  const [tabIndex, setTabIndex] = useState(() => {
+    if (appRegistrationEditRequest) return TAB_APP_REGISTRATION
+    return initialTab === 'about' ? TAB_ABOUT : TAB_GENERAL
+  })
   const [pluginManageList, setPluginManageList] = useState<PluginManageItem[]>([])
   const [pluginManageDisabledIds, setPluginManageDisabledIds] = useState<string[]>([])
   const [pluginManageLoading, setPluginManageLoading] = useState(false)
@@ -199,15 +227,19 @@ export default function SettingsView(props: {
 
   useEffect(() => {
     async function load() {
-      const [ver, dir, pdir, cur, st, hostUpdateCheckEnabled, mode, modeShot, wv] = await Promise.all([
+      const [ver, dir, pdir, cur, st, hostUpdatePrefs, mode, modeShot, wv] = await Promise.all([
         getAppVersion().catch(() => ''),
         invoke<string>('get_data_dir').catch(() => ''),
         invoke<string>('get_plugins_dir').catch(() => ''),
         invoke<string>('get_wake_shortcut').catch(() => ''),
         invoke<AutoStartStatus>('get_auto_start').catch(() => ({ supported: false, enabled: false, scope: 'unknown' })),
-        getHostAutoUpdateCheckEnabled().catch(error => {
+        getHostAutoUpdatePreferences().catch(error => {
           console.warn('[host-update] failed to load auto check setting:', error)
-          return false
+          return {
+            enabled: false,
+            intervalMinutes: DEFAULT_HOST_UPDATE_CHECK_INTERVAL_MINUTES,
+            dismissedVersion: null,
+          }
         }),
         invoke<MainWindowFocusMode>('get_main_window_focus_mode').catch(() => 'autoHide' as MainWindowFocusMode),
         invoke<string>('get_main_window_mode_shortcut').catch(() => ''),
@@ -219,7 +251,7 @@ export default function SettingsView(props: {
       setCurrent(cur)
       setInput(cur || DEFAULT_WAKE_SHORTCUT)
       setAutoStart(st)
-      setHostAutoUpdateCheckEnabledState(hostUpdateCheckEnabled)
+      setHostAutoUpdatePrefs(hostUpdatePrefs)
       setMainWindowMode(mode)
       setModeShortcutCurrent(modeShot)
       setModeShortcutInput(modeShot)
@@ -461,9 +493,22 @@ export default function SettingsView(props: {
   async function saveHostAutoUpdateCheckEnabled(nextEnabled: boolean) {
     setHostAutoUpdateCheckSaving(true)
     try {
-      const enabled = await setHostAutoUpdateCheckEnabled(nextEnabled)
-      setHostAutoUpdateCheckEnabledState(enabled)
-      toast(enabled ? '已开启启动时检查宿主更新' : '已关闭启动时检查宿主更新')
+      const next = await setHostAutoUpdateCheckEnabled(nextEnabled)
+      setHostAutoUpdatePrefs(next)
+      toast(next.enabled ? '已开启自动定期检查宿主更新' : '已关闭自动定期检查宿主更新')
+    } catch (e: any) {
+      toast(String(e?.message || e || '设置失败'))
+    } finally {
+      setHostAutoUpdateCheckSaving(false)
+    }
+  }
+
+  async function saveHostAutoUpdateCheckInterval(nextInterval: HostUpdateCheckIntervalMinutes) {
+    setHostAutoUpdateCheckSaving(true)
+    try {
+      const next = await setHostAutoUpdateCheckIntervalMinutes(nextInterval)
+      setHostAutoUpdatePrefs(next)
+      toast(`已将宿主更新检查频率调整为每 ${formatHostUpdateIntervalLabel(next.intervalMinutes)}`)
     } catch (e: any) {
       toast(String(e?.message || e || '设置失败'))
     } finally {
@@ -682,31 +727,14 @@ export default function SettingsView(props: {
                 </Box>
               </Box>
 
-              <Box sx={panelSx}>
-                <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                  启动时检查宿主更新
-                </Typography>
-                <Typography variant="caption" color="text.secondary">
-                  开启后每次启动 Fast Window 都会读取远程清单；如果发现新宿主版本，会在顶部栏显示一次“新版本可用”提示，点击提示即可在本次运行中隐藏。
-                </Typography>
-                <Box sx={{ mt: 1, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
-                  <FormControlLabel
-                    sx={{ m: 0 }}
-                    control={
-                      <Switch
-                        checked={hostAutoUpdateCheckEnabled}
-                        disabled={hostAutoUpdateCheckSaving || saving || recording}
-                        onChange={e => void saveHostAutoUpdateCheckEnabled(e.target.checked)}
-                        inputProps={{ 'aria-label': '启动时检查宿主更新' }}
-                      />
-                    }
-                    label={hostAutoUpdateCheckEnabled ? '已开启' : '已关闭'}
-                  />
-                  <Typography variant="caption" color="text.secondary">
-                    只提示，不自动安装
-                  </Typography>
-                </Box>
-              </Box>
+              <SettingsHostUpdateCard
+                panelSx={panelSx}
+                enabled={hostAutoUpdatePrefs.enabled}
+                intervalMinutes={hostAutoUpdatePrefs.intervalMinutes}
+                disabled={hostAutoUpdateCheckSaving || saving || recording}
+                onToggleEnabled={next => void saveHostAutoUpdateCheckEnabled(next)}
+                onChangeInterval={next => void saveHostAutoUpdateCheckInterval(next)}
+              />
 
               <HostCliControlPanel panelSx={panelSx} />
 
@@ -898,7 +926,13 @@ export default function SettingsView(props: {
                   </Button>
                 </Box>
               </Box>
-              <HostUpdatePanel currentVersion={appVersion} panelSx={panelSx} />
+              <HostUpdatePanel
+                currentVersion={appVersion}
+                panelSx={panelSx}
+                checkState={hostUpdateState}
+                onCheck={onCheckHostUpdate}
+                focusOnMount={focusHostUpdate}
+              />
             </Stack>
           ) : null}
         </Box>
