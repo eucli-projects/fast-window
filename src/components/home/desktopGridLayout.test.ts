@@ -7,6 +7,7 @@ import {
   normalizeDesktopPositions,
   pixelToGridCell,
   resolveDesktopLayout,
+  resolvePointerDragGeometry,
   seedPositionsFromLegacyOrder,
 } from './desktopGridLayout'
 
@@ -109,5 +110,90 @@ describe('V5 桌面自由网格坐标模型', () => {
     expect(pixelToGridCell(offset.x + 10, offset.y + 10, 6)).toEqual({ col: 3, row: 2 })
     expect(pixelToGridCell(-50, -30, 6)).toEqual({ col: 0, row: 0 })
     expect(pixelToGridCell(9999, 10, 4)).toEqual({ col: 3, row: 0 })
+  })
+
+  it('回归复现：已删除应用或快捷入口残留的幽灵坐标（即使键名排在前面）不得霸占可见空格导致图标拖放弹回', () => {
+    const items = [
+      makeItem('app:ai-draw'),
+      makeItem('app:webview'),
+      makeItem('app:agent-deck'),
+      makeItem('app:ai-once'),
+    ]
+    // 精确还原线上实盘场景：字母序靠前的已删除快捷入口幽灵占着 (2, 0) 和 (3, 0)，
+    // 页面上这两格肉眼完全空白，拖动任何现役应用放上去必须稳稳落格并清理幽灵键。
+    const hauntedPositions = {
+      'app-shortcut:ai-studio:new-chat': { col: 2, row: 0 },
+      'app-shortcut:ai-studio:provider-settings': { col: 3, row: 0 },
+      'app:ai-draw': { col: 0, row: 0 },
+      'app:agent-deck': { col: 3, row: 1 },
+      'app:ai-once': { col: 5, row: 0 },
+      'app:deleted-legacy-app': { col: 4, row: 0 },
+    }
+
+    const afterDrop1 = moveDesktopItem(items, hauntedPositions, 8, 'app:ai-draw', { col: 2, row: 0 })
+    expect(afterDrop1['app:ai-draw']).toEqual({ col: 2, row: 0 })
+    expect(afterDrop1['app-shortcut:ai-studio:new-chat']).toBeUndefined()
+    expect(afterDrop1['app-shortcut:ai-studio:provider-settings']).toBeUndefined()
+    expect(afterDrop1['app:deleted-legacy-app']).toBeUndefined()
+    expect(afterDrop1['app:webview']).toEqual({ col: 1, row: 0 })
+    expect(afterDrop1['app:agent-deck']).toEqual({ col: 3, row: 1 })
+    expect(afterDrop1['app:ai-once']).toEqual({ col: 5, row: 0 })
+
+    const resolved1 = resolveDesktopLayout(items, afterDrop1, 8)
+    expect(resolved1.byId['app:ai-draw']).toMatchObject({ col: 2, row: 0, reflowed: false })
+
+    // 再把另一个应用拖到原本被第二个幽灵占据的 (3, 0)
+    const afterDrop2 = moveDesktopItem(items, afterDrop1, 8, 'app:agent-deck', { col: 3, row: 0 })
+    expect(afterDrop2['app:agent-deck']).toEqual({ col: 3, row: 0 })
+    expect(resolveDesktopLayout(items, afterDrop2, 8).byId['app:agent-deck']).toMatchObject({ col: 3, row: 0 })
+  })
+
+  it('窄屏下拖动折行图标到可见空格或与可见图标互换时落格精确且无坐标冲突', () => {
+    const items = [makeItem('app:a'), makeItem('app:b'), makeItem('app:far')]
+    const saved = {
+      'app:a': { col: 0, row: 0 },
+      'app:b': { col: 2, row: 0 },
+      'app:far': { col: 9, row: 0 },
+    }
+    // 4 列窄屏下 app:far 临时折行在 (1, 0)
+    const narrow = resolveDesktopLayout(items, saved, 4)
+    expect(narrow.byId['app:far']).toMatchObject({ col: 1, row: 0, reflowed: true })
+
+    // 把折行图标拖到可见空格 (3, 1)
+    const movedEmpty = moveDesktopItem(items, saved, 4, 'app:far', { col: 3, row: 1 })
+    expect(movedEmpty['app:far']).toEqual({ col: 3, row: 1 })
+    expect(movedEmpty['app:a']).toEqual({ col: 0, row: 0 })
+    expect(movedEmpty['app:b']).toEqual({ col: 2, row: 0 })
+
+    // 把折行图标直接拖到已占用的 (0, 0) 与 app:a 互换
+    const swapped = moveDesktopItem(items, saved, 4, 'app:far', { col: 0, row: 0 })
+    expect(swapped['app:far']).toEqual({ col: 0, row: 0 })
+    expect(swapped['app:a']).toEqual({ col: 1, row: 0 })
+    expect(swapped['app:b']).toEqual({ col: 2, row: 0 })
+  })
+
+  it('拖拽期间容器发生纵向滚动时，基于实时网格矩形换算目标格不漂移', () => {
+    const beforeScroll = resolvePointerDragGeometry({
+      clientX: 300,
+      clientY: 200,
+      gridLeft: 100,
+      gridTop: 100,
+      grabOffsetX: 52,
+      grabOffsetY: 58,
+      columns: 8,
+    })
+    expect(beforeScroll.hover).toEqual({ col: 1, row: 0 })
+
+    // 容器向下滚动 248px（相当于两行步长）后，网格 top 向上偏移 248px，同一鼠标位置应精准落入第 2 行
+    const afterScroll = resolvePointerDragGeometry({
+      clientX: 300,
+      clientY: 200,
+      gridLeft: 100,
+      gridTop: 100 - 248,
+      grabOffsetX: 52,
+      grabOffsetY: 58,
+      columns: 8,
+    })
+    expect(afterScroll.hover).toEqual({ col: 1, row: 2 })
   })
 })

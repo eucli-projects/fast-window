@@ -21,6 +21,12 @@ export interface ResolvedDesktopLayout {
   byId: Record<string, ResolvedDesktopPlacement>
 }
 
+export interface PointerDragGeometry {
+  tx: number
+  ty: number
+  hover: GridCoord
+}
+
 export const DESKTOP_CELL_WIDTH = 104
 export const DESKTOP_CELL_HEIGHT = 116
 export const DESKTOP_CELL_GAP = 8
@@ -188,25 +194,46 @@ export function moveDesktopItem(
     return canonicalPositions
   }
 
-  // 仅把尚未固化坐标的当前条目落定在各自当前展示格，防止拖走一格时邻居自动左移跳动；
-  // 已经拥有宽屏原始坐标（col >= safeCols）且未卷入本次移动的条目绝不被覆写。
-  const next: HomeDesktopPositions = { ...canonicalPositions }
-  for (const placement of resolved.placements) {
-    if (!Object.prototype.hasOwnProperty.call(next, placement.item.id)) {
-      next[placement.item.id] = { col: placement.col, row: placement.row }
-    }
-  }
-
   const occupant = resolved.placements.find(
     p => p.item.id !== draggedId && p.col === clampedTarget.col && p.row === clampedTarget.row,
   )
 
-  next[draggedId] = clampedTarget
-  if (occupant) {
-    next[occupant.item.id] = { col: dragged.col, row: dragged.row }
+  // 只围绕当前现役 items 重建无冲突双射：
+  // 1. 彻底清除已删除应用/快捷入口的幽灵坐标，绝不再让死键霸占可见空格导致拖放弹回；
+  // 2. 优先落定本次被拖项与互换项，再锁住其余可见项当前格，最后保真未卷入移动的宽屏折行原坐标。
+  const next: HomeDesktopPositions = {}
+  const usedCells = new Set<string>()
+  const assign = (id: string, coord: GridCoord) => {
+    if (!isSafeRecordKey(id) || Object.prototype.hasOwnProperty.call(next, id)) return
+    const key = cellKey(coord.col, coord.row)
+    if (usedCells.has(key)) return
+    usedCells.add(key)
+    next[id] = { col: coord.col, row: coord.row }
   }
 
-  return normalizeDesktopPositions(next)
+  assign(draggedId, clampedTarget)
+  if (occupant) {
+    assign(occupant.item.id, { col: dragged.col, row: dragged.row })
+  }
+
+  for (const placement of resolved.placements) {
+    if (placement.item.id === draggedId || placement.item.id === occupant?.item.id) continue
+    if (placement.reflowed) continue
+    assign(placement.item.id, { col: placement.col, row: placement.row })
+  }
+
+  for (const placement of resolved.placements) {
+    if (placement.item.id === draggedId || placement.item.id === occupant?.item.id) continue
+    if (!placement.reflowed) continue
+    const savedWide = Object.prototype.hasOwnProperty.call(canonicalPositions, placement.item.id)
+      ? parseGridCoord(canonicalPositions[placement.item.id])
+      : null
+    if (savedWide && savedWide.col >= safeCols) {
+      assign(placement.item.id, savedWide)
+    }
+  }
+
+  return next
 }
 
 export function cellToPixelOffset(coord: GridCoord): { x: number; y: number } {
@@ -223,4 +250,23 @@ export function pixelToGridCell(localX: number, localY: number, columns: number)
   const col = Math.max(0, Math.min(safeCols - 1, Math.floor(localX / strideX)))
   const row = Math.max(0, Math.min(MAX_GRID_COORD, Math.floor(localY / strideY)))
   return { col, row }
+}
+
+export function resolvePointerDragGeometry(params: {
+  clientX: number
+  clientY: number
+  gridLeft: number
+  gridTop: number
+  grabOffsetX: number
+  grabOffsetY: number
+  columns: number
+}): PointerDragGeometry {
+  const tx = params.clientX - params.gridLeft - params.grabOffsetX
+  const ty = params.clientY - params.gridTop - params.grabOffsetY
+  const hover = pixelToGridCell(
+    tx + DESKTOP_CELL_WIDTH / 2,
+    ty + DESKTOP_CELL_HEIGHT / 2,
+    params.columns,
+  )
+  return { tx, ty, hover }
 }
