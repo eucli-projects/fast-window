@@ -112,6 +112,6 @@
 
 - **商店应用**：各独立应用仓通过各自 `.github/workflows/release*.yml`（调用 `eucli-projects/fast-window-release-workflows`）完成商店化封装、离线校验与发布。
 
-<!-- edm-dep: package.json @ fc96cef71c7a -->
-<!-- edm-dep: src-tauri/Cargo.toml @ 37ee0071aa12 -->
+<!-- edm-dep: package.json @ 5508b68bd49b -->
+<!-- edm-dep: src-tauri/Cargo.toml @ 5508b68bd49b -->
 <!-- edm-dep: eucli-run.json @ 507f6df8b3ec -->

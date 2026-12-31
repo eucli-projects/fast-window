@@ -10,8 +10,8 @@ import {
   DESKTOP_CELL_WIDTH,
   cellToPixelOffset,
   computeDesktopColumnCount,
-  pixelToGridCell,
   resolveDesktopLayout,
+  resolvePointerDragGeometry,
   type GridCoord,
   type HomeDesktopPositions,
 } from './desktopGridLayout'
@@ -27,8 +27,10 @@ type ActivePointerSession = {
   origin: GridCoord
   startX: number
   startY: number
-  dx: number
-  dy: number
+  grabOffsetX: number
+  grabOffsetY: number
+  tx: number
+  ty: number
   dragging: boolean
   hover: GridCoord
 }
@@ -129,6 +131,37 @@ function SearchIconGrid({
   )
 }
 
+function measurePointerDrag(
+  gridEl: HTMLDivElement | null,
+  session: ActivePointerSession,
+  clientX: number,
+  clientY: number,
+  columns: number,
+) {
+  const gridRect = gridEl?.getBoundingClientRect()
+  if (gridRect && gridRect.width > 0) {
+    return resolvePointerDragGeometry({
+      clientX,
+      clientY,
+      gridLeft: gridRect.left,
+      gridTop: gridRect.top,
+      grabOffsetX: session.grabOffsetX,
+      grabOffsetY: session.grabOffsetY,
+      columns,
+    })
+  }
+  const originPx = cellToPixelOffset(session.origin)
+  return resolvePointerDragGeometry({
+    clientX: originPx.x + (clientX - session.startX),
+    clientY: originPx.y + (clientY - session.startY),
+    gridLeft: 0,
+    gridTop: 0,
+    grabOffsetX: 0,
+    grabOffsetY: 0,
+    columns,
+  })
+}
+
 export default function HomeDesktopGrid(props: HomeDesktopGridProps) {
   const { items, positions, searchActive, onMoveItem, onActivate, onContextMenu } = props
   const [columns, setColumns] = useState(DEFAULT_DESKTOP_COLUMNS)
@@ -198,41 +231,44 @@ export default function HomeDesktopGrid(props: HomeDesktopGridProps) {
   )
   const gridPixelHeight = totalRows * DESKTOP_CELL_HEIGHT + Math.max(0, totalRows - 1) * DESKTOP_CELL_GAP
 
-  const computeHoverCell = (origin: GridCoord, dx: number, dy: number): GridCoord => {
-    const originPx = cellToPixelOffset(origin)
-    const centerX = originPx.x + dx + DESKTOP_CELL_WIDTH / 2
-    const centerY = originPx.y + dy + DESKTOP_CELL_HEIGHT / 2
-    return pixelToGridCell(centerX, centerY, columns)
-  }
-
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>, item: HomeListItem, coord: GridCoord) => {
     if (e.button !== 0) return
     e.currentTarget.setPointerCapture?.(e.pointerId)
-    const nextSession: ActivePointerSession = {
+    const originPx = cellToPixelOffset(coord)
+    const tileRect = e.currentTarget.getBoundingClientRect()
+    const grabOffsetX = tileRect.width > 0 ? e.clientX - tileRect.left : DESKTOP_CELL_WIDTH / 2
+    const grabOffsetY = tileRect.height > 0 ? e.clientY - tileRect.top : DESKTOP_CELL_HEIGHT / 2
+    sessionRef.current = {
       item,
       pointerId: e.pointerId,
       origin: coord,
       startX: e.clientX,
       startY: e.clientY,
-      dx: 0,
-      dy: 0,
+      grabOffsetX,
+      grabOffsetY,
+      tx: originPx.x,
+      ty: originPx.y,
       dragging: false,
       hover: coord,
     }
-    sessionRef.current = nextSession
   }
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const current = sessionRef.current
     if (!current || current.pointerId !== e.pointerId) return
-    const dx = e.clientX - current.startX
-    const dy = e.clientY - current.startY
-    const dragging = current.dragging || Math.hypot(dx, dy) > DRAG_ACTIVATION_THRESHOLD_PX
+    const dragging =
+      current.dragging || Math.hypot(e.clientX - current.startX, e.clientY - current.startY) > DRAG_ACTIVATION_THRESHOLD_PX
     if (!dragging) return
 
     autoScrollContainer(scrollElRef.current, e.clientY)
-    const hover = computeHoverCell(current.origin, dx, dy)
-    const updated: ActivePointerSession = { ...current, dx, dy, dragging: true, hover }
+    const geometry = measurePointerDrag(gridRef.current, current, e.clientX, e.clientY, columns)
+    const updated: ActivePointerSession = {
+      ...current,
+      tx: geometry.tx,
+      ty: geometry.ty,
+      dragging: true,
+      hover: geometry.hover,
+    }
     sessionRef.current = updated
     setDragSession(updated)
   }
@@ -250,7 +286,8 @@ export default function HomeDesktopGrid(props: HomeDesktopGridProps) {
       if (e.button === 0) onActivate(current.item)
       return
     }
-    onMoveItem(current.item.id, current.hover, columns)
+    const finalGeometry = measurePointerDrag(gridRef.current, current, e.clientX, e.clientY, columns)
+    onMoveItem(current.item.id, finalGeometry.hover, columns)
   }
 
   const dropIndicatorOffset = activeDrag ? cellToPixelOffset(activeDrag.hover) : null
@@ -302,8 +339,8 @@ export default function HomeDesktopGrid(props: HomeDesktopGridProps) {
           const isDragged = activeDrag?.item.id === item.id
           const isSwapTarget = swapTargetId === item.id
           const baseOffset = cellToPixelOffset({ col, row })
-          const tx = isDragged && activeDrag ? baseOffset.x + activeDrag.dx : baseOffset.x
-          const ty = isDragged && activeDrag ? baseOffset.y + activeDrag.dy : baseOffset.y
+          const tx = isDragged && activeDrag ? activeDrag.tx : baseOffset.x
+          const ty = isDragged && activeDrag ? activeDrag.ty : baseOffset.y
 
           return (
             <Box
@@ -326,6 +363,7 @@ export default function HomeDesktopGrid(props: HomeDesktopGridProps) {
               onPointerMove={handlePointerMove}
               onPointerUp={e => finishSession(e, true)}
               onPointerCancel={e => finishSession(e, false)}
+              onLostPointerCapture={e => finishSession(e, false)}
               sx={{
                 position: 'absolute',
                 left: 0,

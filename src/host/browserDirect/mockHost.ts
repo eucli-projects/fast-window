@@ -96,7 +96,11 @@ function previewStoreTaskList() {
 
 function seedMockStorage(previewEnabled: boolean): void {
   mockStorage.clear()
-  mockStorage.set('__app:homeDesktopPositions', {})
+  // 故意在 (4, 2) 预埋一条字母序靠前的已删除快捷入口幽灵坐标，
+  // 让 verify-ui-light 每次实测都能直接验证幽灵坐标不会阻挡现役图标落格。
+  mockStorage.set('__app:homeDesktopPositions', {
+    'app-shortcut:000-retired:ghost': { col: 4, row: 2 },
+  })
   mockStorage.set('__app:hostAutoUpdateCheckEnabled', previewEnabled)
   mockStorage.set('__app:hostAutoUpdateCheckIntervalMinutes', DEFAULT_HOST_UPDATE_CHECK_INTERVAL_MINUTES)
   mockStorage.set('__app:hostUpdateDismissedVersion', null)
