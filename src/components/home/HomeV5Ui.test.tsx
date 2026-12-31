@@ -8,7 +8,7 @@ import type { RegisteredApp } from '../../apps/types'
 import TitleBar from '../../TitleBar'
 import { AppHomeEmptyState, buildAppContextMenuActions } from '../AppHomeShellParts'
 import HomeContextMenu from './HomeContextMenu'
-import HomeItemListView from './HomeItemListView'
+import HomeDesktopGrid from './HomeDesktopGrid'
 
 const ITEMS: HomeListItem[] = [
   {
@@ -19,6 +19,8 @@ const ITEMS: HomeListItem[] = [
     description: 'C:\\apps\\demo.exe',
     icon: 'D',
     running: true,
+    updating: true,
+    updatingLabel: '正在下载更新…',
   },
   {
     id: 'app-shortcut:demo:open',
@@ -67,74 +69,50 @@ function findAction(actions: ReturnType<typeof buildAppContextMenuActions>, id: 
   return action
 }
 
-describe('退役 V2 插件后的纯 V5 主页与顶部栏表现', () => {
-  it('顶部栏不再包含导入插件入口，保留排序、布局切换、商店、后台管理与设置', () => {
+describe('纯单图标自由桌面网格、更新转圈与顶部栏表现', () => {
+  it('顶部栏仅保留刷新、商店、后台管理与设置，不再包含导入插件、布局切换与拖拽排序模式入口', () => {
     const html = render(
       createElement(TitleBar, {
         title: 'Fast Window',
-        browseLayout: 'icon',
         onRefresh: () => {},
         onStore: () => {},
         onAppBackground: () => {},
-        onToggleBrowseLayout: () => {},
-        onStartReorder: () => {},
         onSettings: () => {},
       }),
     )
     expect(html).not.toContain('导入插件')
-    expect(html).toContain('aria-label="拖拽排序模式"')
+    expect(html).not.toContain('拖拽排序模式')
+    expect(html).not.toContain('切换为网格布局')
+    expect(html).not.toContain('切换为列表布局')
+    expect(html).not.toContain('切换为图标布局')
+    expect(html).toContain('aria-label="刷新"')
     expect(html).toContain('aria-label="应用商店"')
     expect(html).toContain('aria-label="后台管理"')
     expect(html).toContain('aria-label="设置"')
-
-    const reorderBarHtml = render(
-      createElement(TitleBar, {
-        title: 'Fast Window',
-        reorderMode: true,
-        onCancelReorder: () => {},
-        onSaveReorder: () => {},
-        hostUpdateVersion: '1.11.0',
-        onOpenHostUpdate: () => {},
-        onDismissHostUpdate: () => {},
-      }),
-    )
-    expect(reorderBarHtml).toContain('aria-label="取消排序"')
-    expect(reorderBarHtml).toContain('aria-label="保存排序"')
-    expect(reorderBarHtml).not.toContain('data-testid="host-update-badge"')
   })
 
-  it('主页列表在正常模式渲染 V5 条目，在排序模式切换到 Muuri 拖拽排序网格', () => {
-    const normalHtml = render(
-      createElement(HomeItemListView, {
+  it('主页自由桌面网格按坐标渲染纯单图标，并为更新中的应用在图标外围渲染转圈动效', () => {
+    const html = render(
+      createElement(HomeDesktopGrid, {
         items: ITEMS,
-        browseLayout: 'icon',
-        reorderMode: false,
-        reorderSessionKey: 0,
-        onOrderChange: () => {},
+        positions: {
+          'app:demo': { col: 3, row: 1 },
+          'app-shortcut:demo:open': { col: 0, row: 0 },
+        },
+        searchActive: false,
+        onMoveItem: () => {},
         onActivate: () => {},
         onContextMenu: () => {},
       }),
     )
-    expect(normalHtml).toContain('data-home-item-id="app:demo"')
-    expect(normalHtml).toContain('data-home-item-id="app-shortcut:demo:open"')
-    expect(normalHtml).toContain('aria-label="运行中"')
-    expect(normalHtml).toContain('aria-label="快捷入口"')
-    expect(normalHtml).not.toContain('data-testid="home-muuri-sortable-grid"')
-
-    const reorderHtml = render(
-      createElement(HomeItemListView, {
-        items: ITEMS,
-        browseLayout: 'icon',
-        reorderMode: true,
-        reorderSessionKey: 1,
-        onOrderChange: () => {},
-        onActivate: () => {},
-        onContextMenu: () => {},
-      }),
-    )
-    expect(reorderHtml).toContain('data-testid="home-muuri-sortable-grid"')
-    expect(reorderHtml).toContain('data-home-item-id="app:demo"')
-    expect(reorderHtml).toContain('fw-muuri-item')
+    expect(html).toContain('data-testid="home-desktop-grid"')
+    expect(html).toContain('data-home-item-id="app:demo"')
+    expect(html).toContain('data-grid-col="3"')
+    expect(html).toContain('data-grid-row="1"')
+    expect(html).toContain('data-testid="home-item-updating-ring"')
+    expect(html).toContain('aria-label="正在下载更新…"')
+    expect(html).toContain('aria-label="运行中"')
+    expect(html).toContain('aria-label="快捷入口"')
   })
 
   it('主页空状态仅使用纯应用语义，不再出现插件目录与插件商店文案', () => {

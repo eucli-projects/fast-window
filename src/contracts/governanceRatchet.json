@@ -14,7 +14,6 @@
   ],
   "complexityExemptFiles": [
     "src/App.tsx",
-    "src/TitleBar.tsx",
     "src/apps/AppDetailDialog.tsx",
     "src/components/HostUpdatePanel.tsx",
     "src/components/SettingsView.tsx"

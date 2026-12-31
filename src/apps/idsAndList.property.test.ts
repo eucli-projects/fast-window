@@ -10,7 +10,12 @@ import {
   registeredAppShortcutListItemId,
 } from './listItems'
 import { filterListItems } from '../searchFilter'
-import { applyHomeItemOrder, normalizeHomeItemOrder } from '../components/home/homeItemOrder'
+import {
+  moveDesktopItem,
+  normalizeDesktopPositions,
+  resolveDesktopLayout,
+  type HomeDesktopPositions,
+} from '../components/home/desktopGridLayout'
 
 const SAFE_ID = fc.stringMatching(/^[A-Za-z0-9_-]{1,16}$/)
 const TEXT = fc.string({ maxLength: 24 }).map(value => `n${value}`)
@@ -215,64 +220,101 @@ describe('列表搜索过滤属性', () => {
   })
 })
 
-describe('V5 主页 Muuri 排序模型属性', () => {
-  it('applyHomeItemOrder 对任意混入真实条目/空白包裹/重复/未知/恶意键的顺序数组保持严格双射与尾序稳定', () => {
-    const orderScenarioArb = fc.uniqueArray(SAFE_ID, { maxLength: 10 }).chain(appIds => {
-      const existingItemIds = appIds.map(id => `app:${id}`)
-      const orderEntryArb = existingItemIds.length > 0
-        ? fc.oneof(
-            { weight: 3, arbitrary: fc.constantFrom(...existingItemIds) },
-            { weight: 2, arbitrary: fc.constantFrom(...existingItemIds).map(id => `  ${id}  `) },
-            { weight: 1, arbitrary: fc.string({ maxLength: 24 }) },
-            { weight: 1, arbitrary: HOSTILE_TEXT },
-          )
-        : fc.oneof(fc.string({ maxLength: 24 }), HOSTILE_TEXT)
+describe('V5 主页自由桌面网格坐标属性', () => {
+  const coordArb = fc.record({
+    col: fc.integer({ min: 0, max: 14 }),
+    row: fc.integer({ min: 0, max: 8 }),
+  })
+
+  it('resolveDesktopLayout 对任意坐标集与列数保持零重叠双射，且全部落于可视列内', () => {
+    const scenarioArb = fc.uniqueArray(SAFE_ID, { maxLength: 12 }).chain(appIds => {
+      const ids = appIds.map(id => `app:${id}`)
+      const posEntries = ids.length > 0
+        ? fc.array(fc.tuple(fc.oneof(fc.constantFrom(...ids), HOSTILE_TEXT), coordArb), { maxLength: 16 })
+        : fc.constant([] as Array<[string, { col: number; row: number }]>)
       return fc.tuple(
         fc.constant(appIds),
-        fc.array(orderEntryArb, { maxLength: 16 }),
+        posEntries,
+        fc.integer({ min: 1, max: 12 }),
       )
     })
 
     fc.assert(
-      fc.property(orderScenarioArb, ([appIds, savedOrder]) => {
+      fc.property(scenarioArb, ([appIds, entries, columns]) => {
         const items = appIds.map(id => toHomeItem({ id, name: id, keyword: undefined }))
-        const ordered = applyHomeItemOrder(items, savedOrder)
+        const rawPositions: Record<string, unknown> = {}
+        for (const [key, coord] of entries) rawPositions[key] = coord
+        const normalized = normalizeDesktopPositions(rawPositions)
 
-        expect(ordered).toHaveLength(items.length)
-        expect(new Set(ordered.map(item => item.id))).toEqual(new Set(items.map(item => item.id)))
+        const resolved = resolveDesktopLayout(items, normalized, columns)
+        expect(resolved.placements).toHaveLength(items.length)
+        expect(new Set(resolved.placements.map(p => p.item.id))).toEqual(new Set(items.map(i => i.id)))
 
-        const existingIds = new Set(items.map(item => item.id))
-        const expectedPrefix = normalizeHomeItemOrder(savedOrder).filter(id => existingIds.has(id))
-        const prefixSet = new Set(expectedPrefix)
-        const expectedSuffix = items.map(item => item.id).filter(id => !prefixSet.has(id))
-        expect(ordered.map(item => item.id)).toEqual([...expectedPrefix, ...expectedSuffix])
+        const occupiedCells = new Set<string>()
+        for (const placement of resolved.placements) {
+          expect(placement.col).toBeGreaterThanOrEqual(0)
+          expect(placement.col).toBeLessThan(columns)
+          expect(placement.row).toBeGreaterThanOrEqual(0)
+          const cellKey = `${placement.col},${placement.row}`
+          expect(occupiedCells.has(cellKey)).toBe(false)
+          occupiedCells.add(cellKey)
 
-        // 按当前输出顺序再次重排必须幂等
-        expect(applyHomeItemOrder(ordered, ordered.map(item => item.id))).toEqual(ordered)
+          const saved = normalized[placement.item.id]
+          if (saved && saved.col < columns) {
+            expect(placement.col).toBe(saved.col)
+            expect(placement.row).toBe(saved.row)
+            expect(placement.reflowed).toBe(false)
+          }
+        }
       }),
     )
   })
 
-  it('normalizeHomeItemOrder 对任意未知载荷安全归一、去重且幂等', () => {
+  it('moveDesktopItem 拖到任意空格或已占格后始终保持零重叠且保留未涉宽屏坐标', () => {
+    const moveScenarioArb = fc.uniqueArray(SAFE_ID, { minLength: 1, maxLength: 10 }).chain(appIds => {
+      const ids = appIds.map(id => `app:${id}`)
+      return fc.tuple(
+        fc.constant(appIds),
+        fc.array(fc.tuple(fc.constantFrom(...ids), coordArb), { maxLength: 12 }),
+        fc.integer({ min: 1, max: 10 }),
+        fc.constantFrom(...ids),
+        coordArb,
+      )
+    })
+
     fc.assert(
-      fc.property(
-        fc.oneof(
-          fc.anything(),
-          fc.array(fc.oneof(fc.string({ maxLength: 20 }), HOSTILE_TEXT, fc.integer(), fc.constant(null)), {
-            maxLength: 16,
-          }),
-        ),
-        raw => {
-          const normalized = normalizeHomeItemOrder(raw)
-          expect(new Set(normalized).size).toBe(normalized.length)
-          for (const id of normalized) {
-            expect(typeof id).toBe('string')
-            expect(id.length).toBeGreaterThan(0)
-            expect(id.trim()).toBe(id)
+      fc.property(moveScenarioArb, ([appIds, entries, columns, draggedId, target]) => {
+        const items = appIds.map(id => toHomeItem({ id, name: id, keyword: undefined }))
+        const raw: HomeDesktopPositions = {}
+        for (const [key, coord] of entries) raw[key] = coord
+        const initial = normalizeDesktopPositions(raw)
+
+        const before = resolveDesktopLayout(items, initial, columns)
+        const clampedTarget = {
+          col: Math.max(0, Math.min(columns - 1, target.col)),
+          row: Math.max(0, target.row),
+        }
+        const targetOccupant = before.placements.find(
+          p => p.col === clampedTarget.col && p.row === clampedTarget.row,
+        )?.item.id
+
+        const next = moveDesktopItem(items, initial, columns, draggedId, clampedTarget)
+        const after = resolveDesktopLayout(items, next, columns)
+
+        expect(after.placements).toHaveLength(items.length)
+        const cells = new Set(after.placements.map(p => `${p.col},${p.row}`))
+        expect(cells.size).toBe(items.length)
+        expect(after.byId[draggedId]).toMatchObject(clampedTarget)
+
+        // 未卷入此次移动的宽屏折行条目，其原始列坐标必须完好保留
+        for (const item of items) {
+          if (item.id === draggedId || item.id === targetOccupant) continue
+          const saved = initial[item.id]
+          if (saved && saved.col >= columns) {
+            expect(next[item.id]).toEqual(saved)
           }
-          expect(normalizeHomeItemOrder(normalized)).toEqual(normalized)
-        },
-      ),
+        }
+      }),
     )
   })
 })

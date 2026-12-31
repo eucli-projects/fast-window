@@ -23,6 +23,7 @@ import {
   clickByText,
   collectDiagnostics,
   countBySelector,
+  dragBetweenPoints,
   dragBetweenSelectors,
   evaluate,
   fetchJson,
@@ -155,91 +156,85 @@ async function runVerification(startedAt) {
     if (initialItems !== 3) {
       throw new VerificationError(`主页应仅展示两个应用和一个快捷入口，实际有 ${initialItems} 项`)
     }
-    if (await countBySelector(connection, '[aria-label="能力登记簿"], [data-home-item-id^="app-capability:"], [aria-label="导入插件"]')) {
-      throw new VerificationError('主页仍显示已退役的宿主能力消费或导入插件入口')
+    if (await countBySelector(connection, '[aria-label="能力登记簿"], [data-home-item-id^="app-capability:"], [aria-label="导入插件"], [aria-label="拖拽排序模式"], [aria-label="切换为网格布局"]')) {
+      throw new VerificationError('主页仍显示已退役的能力消费、导入插件、旧布局切换或拖拽模式按钮')
     }
     pass('home app entries', `items=${initialItems}`)
     report.steps.push({ step: 'home-entries', status: 'pass', items: initialItems })
 
-    // 验证 Muuri V5 真拖拽闭环：拖拽换序 -> 取消恢复原序 -> 再次拖拽保存 -> 刷新后仍保持新顺序。
-    const readHomeItemIds = () =>
+    // 验证纯单图标自由桌面网格日常直接拖拽：
+    // 1. 拖到任意空格 (4, 2) 且邻居不左移跳动；
+    // 2. 拖到已占格 (2, 0) 实现精准互换；
+    // 3. 刷新后坐标完整保留。
+    const readDesktopCoords = () =>
       evaluate(
         connection,
-        `Array.from(document.querySelectorAll('[data-home-item-id]')).map(el => el.getAttribute('data-home-item-id'))`,
+        `Object.fromEntries(Array.from(document.querySelectorAll('[data-testid="home-desktop-grid"] [data-home-item-id]')).map(el => [
+          el.getAttribute('data-home-item-id'),
+          { col: Number(el.getAttribute('data-grid-col')), row: Number(el.getAttribute('data-grid-row')) },
+        ]))`,
       )
-    const waitMuuriReady = () =>
-      waitForExpression(
-        connection,
-        `(() => {
-          const grid = document.querySelector('[data-testid="home-muuri-sortable-grid"].muuri')
-          if (!grid) return false
-          const nodes = Array.from(grid.querySelectorAll('.fw-muuri-item.muuri-item-shown'))
-          if (nodes.length !== ${initialItems}) return false
-          // Muuri 首次 layout() 异步派发；必须等所有条目脱离 (0,0) 重叠态并落位到独立槽位后再开始真实拖拽。
-          const rects = nodes.map(el => el.getBoundingClientRect())
-          if (rects.some(rect => rect.width <= 0 || rect.height <= 0)) return false
-          return rects.every((rect, idx) => idx === 0 || rect.top >= rects[idx - 1].top + rects[idx - 1].height * 0.8)
-        })()`,
-        { timeoutMs: 10_000, description: 'Muuri 拖拽网格初始化并完成首帧落位' },
-      )
-    const dragFirstBelowLast = async (firstId, secondId, lastId) => {
-      const gridSel = '[data-testid="home-muuri-sortable-grid"]'
-      await dragBetweenSelectors(
-        connection,
-        `${gridSel} [data-home-item-id=${JSON.stringify(firstId)}]`,
-        `${gridSel} [data-home-item-id=${JSON.stringify(lastId)}]`,
-      )
-      await waitForExpression(
-        connection,
-        `(() => {
-          if (document.querySelector('.muuri-item-dragging, .muuri-item-releasing')) return false
-          const a = document.querySelector(${JSON.stringify(`${gridSel} [data-home-item-id=${JSON.stringify(firstId)}]`)})
-          const b = document.querySelector(${JSON.stringify(`${gridSel} [data-home-item-id=${JSON.stringify(secondId)}]`)})
-          if (!a || !b) return false
-          return a.getBoundingClientRect().top > b.getBoundingClientRect().top
-        })()`,
-        { timeoutMs: 10_000, description: 'Muuri 真实拖拽落位并改变条目视觉位置' },
-      )
-    }
 
-    const initialOrder = await readHomeItemIds()
-    await clickByAriaLabel(connection, '拖拽排序模式')
-    await waitMuuriReady()
-    await dragFirstBelowLast(initialOrder[0], initialOrder[1], initialOrder[initialOrder.length - 1])
-    await clickByAriaLabel(connection, '取消排序')
     await waitForExpression(
       connection,
-      `!document.querySelector('[data-testid="home-muuri-sortable-grid"]')
-        && document.querySelectorAll('[data-home-item-id]').length === ${initialItems}`,
-      { timeoutMs: 10_000, description: '取消排序并回到主页列表' },
+      `!!document.querySelector('[data-testid="home-desktop-grid"]')
+        && Number(document.querySelector('[data-testid="home-desktop-grid"]')?.getAttribute('data-grid-columns')) >= 5`,
+      { timeoutMs: 10_000, description: '纯单图标自由桌面网格就绪' },
     )
-    const orderAfterCancel = await readHomeItemIds()
-    if (JSON.stringify(orderAfterCancel) !== JSON.stringify(initialOrder)) {
-      throw new VerificationError(
-        `取消排序后顺序被意外篡改：expected=${JSON.stringify(initialOrder)} actual=${JSON.stringify(orderAfterCancel)}`,
-      )
-    }
-
-    await clickByAriaLabel(connection, '拖拽排序模式')
-    await waitMuuriReady()
-    await dragFirstBelowLast(initialOrder[0], initialOrder[1], initialOrder[initialOrder.length - 1])
-    await clickByAriaLabel(connection, '保存排序')
+    const initialCoords = await readDesktopCoords()
+    const targetEmptyPoint = await evaluate(
+      connection,
+      `(() => {
+        const grid = document.querySelector('[data-testid="home-desktop-grid"]')?.getBoundingClientRect()
+        const src = document.querySelector('[data-home-item-id="app:browser-direct-demo"]')?.getBoundingClientRect()
+        if (!grid || !src) return null
+        return {
+          x1: src.left + src.width / 2,
+          y1: src.top + src.height / 2,
+          x2: grid.left + 4 * (104 + 8) + 52,
+          y2: grid.top + 2 * (116 + 8) + 58,
+        }
+      })()`,
+    )
+    await dragBetweenPoints(connection, targetEmptyPoint)
     await waitForExpression(
       connection,
-      `!document.querySelector('[data-testid="home-muuri-sortable-grid"]')
-        && document.querySelectorAll('[data-home-item-id]').length === ${initialItems}`,
-      { timeoutMs: 10_000, description: '保存 Muuri 排序并回到主页列表' },
+      `(() => {
+        const el = document.querySelector('[data-home-item-id="app:browser-direct-demo"]')
+        return el?.getAttribute('data-grid-col') === '4' && el?.getAttribute('data-grid-row') === '2'
+      })()`,
+      { timeoutMs: 10_000, description: '日常直接拖拽图标到任意空格 (4, 2)' },
     )
-    const savedOrder = await readHomeItemIds()
+    const coordsAfterEmptyDrop = await readDesktopCoords()
     if (
-      savedOrder.length !== initialOrder.length
-      || JSON.stringify([...savedOrder].sort()) !== JSON.stringify([...initialOrder].sort())
-      || savedOrder[0] === initialOrder[0]
+      coordsAfterEmptyDrop['app-shortcut:browser-direct-demo:open']?.col !== initialCoords['app-shortcut:browser-direct-demo:open']?.col
+      || coordsAfterEmptyDrop['app:browser-direct-ledger']?.col !== initialCoords['app:browser-direct-ledger']?.col
     ) {
       throw new VerificationError(
-        `保存 Muuri 拖拽排序后未生效：before=${JSON.stringify(initialOrder)} after=${JSON.stringify(savedOrder)}`,
+        `拖到空格后邻居坐标意外跳动：before=${JSON.stringify(initialCoords)} after=${JSON.stringify(coordsAfterEmptyDrop)}`,
       )
     }
+
+    // 再把 (4, 2) 拖到已被占用的 Ledger 格子上，验证互换位置且第三方不变
+    const ledgerBeforeSwap = coordsAfterEmptyDrop['app:browser-direct-ledger']
+    await dragBetweenSelectors(
+      connection,
+      '[data-home-item-id="app:browser-direct-demo"]',
+      '[data-home-item-id="app:browser-direct-ledger"]',
+    )
+    await waitForExpression(
+      connection,
+      `(() => {
+        const demo = document.querySelector('[data-home-item-id="app:browser-direct-demo"]')
+        const ledger = document.querySelector('[data-home-item-id="app:browser-direct-ledger"]')
+        return demo?.getAttribute('data-grid-col') === '${ledgerBeforeSwap.col}'
+          && demo?.getAttribute('data-grid-row') === '${ledgerBeforeSwap.row}'
+          && ledger?.getAttribute('data-grid-col') === '4'
+          && ledger?.getAttribute('data-grid-row') === '2'
+      })()`,
+      { timeoutMs: 10_000, description: '拖到已占格子后精准互换坐标' },
+    )
+    const coordsAfterSwap = await readDesktopCoords()
 
     // 用一次性 MutationObserver 捕获短驻 Toast，避免 900ms 自动关闭在 CI 负载抖动下被轮询漏采。
     await evaluate(
@@ -261,61 +256,14 @@ async function runVerification(startedAt) {
       `window.__fwSeenRefreshToast === true`,
       { timeoutMs: 10_000, description: '刷新主页列表完成' },
     )
-    const orderAfterRefresh = await readHomeItemIds()
-    if (JSON.stringify(orderAfterRefresh) !== JSON.stringify(savedOrder)) {
+    const coordsAfterRefresh = await readDesktopCoords()
+    if (JSON.stringify(coordsAfterRefresh) !== JSON.stringify(coordsAfterSwap)) {
       throw new VerificationError(
-        `刷新主页后保存的 Muuri 排序丢失：expected=${JSON.stringify(savedOrder)} actual=${JSON.stringify(orderAfterRefresh)}`,
+        `刷新主页后保存的自由网格坐标丢失：expected=${JSON.stringify(coordsAfterSwap)} actual=${JSON.stringify(coordsAfterRefresh)}`,
       )
     }
-
-    // 切换列表 -> 网格 -> 图标 -> 列表布局，校验排序不丢失且零报错。
-    for (const nextLabel of ['切换为网格布局', '切换为图标布局', '切换为列表布局']) {
-      await clickByAriaLabel(connection, nextLabel)
-      const orderInLayout = await readHomeItemIds()
-      if (JSON.stringify(orderInLayout) !== JSON.stringify(savedOrder)) {
-        throw new VerificationError(
-          `执行「${nextLabel}」后排序漂移：expected=${JSON.stringify(savedOrder)} actual=${JSON.stringify(orderInLayout)}`,
-        )
-      }
-    }
-
-    // 带着搜索词进入拖拽排序模式后按 Escape 取消：应自动退出排序并恢复原搜索词。
-    await setInputByAriaLabel(connection, SEARCH_LABEL, 'ledger')
-    await waitForExpression(
-      connection,
-      `document.querySelectorAll('[data-home-item-id]').length === 1`,
-      { timeoutMs: 10_000, description: '排序前设置搜索过滤' },
-    )
-    await clickByAriaLabel(connection, '拖拽排序模式')
-    await waitMuuriReady()
-    await connection.send('Input.dispatchKeyEvent', {
-      type: 'keyDown',
-      key: 'Escape',
-      code: 'Escape',
-      windowsVirtualKeyCode: 27,
-      nativeVirtualKeyCode: 27,
-    })
-    await connection.send('Input.dispatchKeyEvent', {
-      type: 'keyUp',
-      key: 'Escape',
-      code: 'Escape',
-      windowsVirtualKeyCode: 27,
-      nativeVirtualKeyCode: 27,
-    })
-    await waitForExpression(
-      connection,
-      `!document.querySelector('[data-testid="home-muuri-sortable-grid"]')
-        && document.querySelector('input[aria-label=${JSON.stringify(SEARCH_LABEL)}]')?.value === 'ledger'
-        && document.querySelectorAll('[data-home-item-id]').length === 1`,
-      { timeoutMs: 10_000, description: 'Escape 取消排序并恢复搜索词' },
-    )
-    await setInputByAriaLabel(connection, SEARCH_LABEL, '')
-    await waitForExpression(connection, `document.querySelectorAll('[data-home-item-id]').length === ${initialItems}`, {
-      timeoutMs: 10_000,
-      description: '清空排序验证后的搜索词',
-    })
-    pass('home muuri drag-reorder', `${initialOrder[0]} -> moved; cancel+save+refresh+layout+escape verified`)
-    report.steps.push({ step: 'home-muuri-reorder', status: 'pass', before: initialOrder, after: savedOrder })
+    pass('home desktop free-grid drag', 'empty-cell(4,2) + swap + refresh verified')
+    report.steps.push({ step: 'home-desktop-free-grid', status: 'pass', afterSwap: coordsAfterSwap })
 
     await setInputByAriaLabel(connection, SEARCH_LABEL, 'ledger')
     await waitForExpression(
@@ -433,15 +381,18 @@ async function runVerification(startedAt) {
       description: '从商店返回主页',
     })
 
-    // 宿主定期更新徽章预览链路：验证左侧醒目胶囊展示、点击跳转宿主更新、频率切换与 × 独立忽略。
-    const previewUrl = `${baseUrl}?previewHostUpdate=1.11.0`
+    // 宿主定期更新徽章 + 应用更新转圈动效预览链路：
+    const previewUrl = `${baseUrl}?previewHostUpdate=1.11.0&previewAppUpdating=browser-direct-demo`
     await navigate(connection, previewUrl, { timeoutMs: 30_000 })
     await waitForExpression(
       connection,
       `!!document.querySelector('[data-testid="host-update-badge"]')
-        && (document.querySelector('[data-testid="host-update-badge"]')?.textContent || '').includes('发现新版本 v1.11.0')`,
-      { timeoutMs: 15_000, description: '顶部栏左侧显示新版本胶囊徽章' },
+        && (document.querySelector('[data-testid="host-update-badge"]')?.textContent || '').includes('发现新版本 v1.11.0')
+        && !!document.querySelector('[data-home-item-id="app:browser-direct-demo"] [data-testid="home-item-updating-ring"]')
+        && !document.querySelector('[data-home-item-id="app:browser-direct-ledger"] [data-testid="home-item-updating-ring"]')`,
+      { timeoutMs: 15_000, description: '顶部栏新版本胶囊与应用图标更新转圈动效挂载' },
     )
+    pass('home updating icon ring', 'app=browser-direct-demo ring visible')
     pass('host update badge mount', 'version=1.11.0')
 
     await clickByAriaLabel(connection, '发现新版本 v1.11.0，点击前往宿主更新')

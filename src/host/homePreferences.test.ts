@@ -1,15 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   APP_STORAGE_ID,
-  HOME_BROWSE_LAYOUT_KEY,
-  HOME_ITEM_ORDER_KEY,
-  LEGACY_PLUGIN_BROWSE_LAYOUT_KEY,
+  HOME_DESKTOP_POSITIONS_KEY,
+  LEGACY_HOME_ITEM_ORDER_KEY,
 } from '../constants'
 import {
-  loadHomeBrowseLayout,
-  loadHomeItemOrder,
-  saveHomeBrowseLayout,
-  saveHomeItemOrder,
+  loadHomeDesktopPositions,
+  saveHomeDesktopPositions,
 } from './homePreferences'
 
 const storage = new Map<string, unknown>()
@@ -20,7 +17,7 @@ function storageKey(pluginId: unknown, key: unknown): string {
   return `${String(pluginId)}:${String(key)}`
 }
 
-describe('主页布局与排序偏好（读旧写新与持久化）', () => {
+describe('主页桌面自由网格坐标持久化与旧序兼容', () => {
   beforeEach(() => {
     storage.clear()
     invoke.mockReset()
@@ -37,41 +34,37 @@ describe('主页布局与排序偏好（读旧写新与持久化）', () => {
     })
   })
 
-  it('缺少新布局键时平滑继承旧版 pluginBrowseLayout，异常值安全回落到 list', async () => {
-    storage.set(storageKey(APP_STORAGE_ID, LEGACY_PLUGIN_BROWSE_LAYOUT_KEY), 'icon')
-    await expect(loadHomeBrowseLayout()).resolves.toBe('icon')
-
-    storage.set(storageKey(APP_STORAGE_ID, LEGACY_PLUGIN_BROWSE_LAYOUT_KEY), 'unknown-mode')
-    await expect(loadHomeBrowseLayout()).resolves.toBe('list')
+  it('读写桌面坐标时自动过滤非法项并保持精确往返', async () => {
+    await saveHomeDesktopPositions({
+      'app:demo': { col: 4, row: 2 },
+      'app:ledger': { col: 0, row: 1 },
+    })
+    expect(storage.get(storageKey(APP_STORAGE_ID, HOME_DESKTOP_POSITIONS_KEY))).toEqual({
+      'app:demo': { col: 4, row: 2 },
+      'app:ledger': { col: 0, row: 1 },
+    })
+    await expect(loadHomeDesktopPositions()).resolves.toEqual({
+      positions: {
+        'app:demo': { col: 4, row: 2 },
+        'app:ledger': { col: 0, row: 1 },
+      },
+      legacyOrder: [],
+    })
   })
 
-  it('同时存在新旧布局键时优先读取新键，写入时只落新键（读旧写新）', async () => {
-    storage.set(storageKey(APP_STORAGE_ID, LEGACY_PLUGIN_BROWSE_LAYOUT_KEY), 'icon')
-    await saveHomeBrowseLayout('grid')
-
-    expect(storage.get(storageKey(APP_STORAGE_ID, HOME_BROWSE_LAYOUT_KEY))).toBe('grid')
-    expect(storage.get(storageKey(APP_STORAGE_ID, LEGACY_PLUGIN_BROWSE_LAYOUT_KEY))).toBe('icon')
-    await expect(loadHomeBrowseLayout()).resolves.toBe('grid')
+  it('缺少新坐标表时回读旧版线性顺序以便首次渲染平滑继承', async () => {
+    storage.set(storageKey(APP_STORAGE_ID, LEGACY_HOME_ITEM_ORDER_KEY), ['app:b', 'app:a', 'app:b'])
+    await expect(loadHomeDesktopPositions()).resolves.toEqual({
+      positions: {},
+      legacyOrder: ['app:b', 'app:a'],
+    })
   })
 
-  it('主页排序顺序写入时自动归一去重，读取损坏数据时安全返回空数组', async () => {
-    await saveHomeItemOrder([' app:b ', '', 'app:a', 'app:b'])
-    expect(storage.get(storageKey(APP_STORAGE_ID, HOME_ITEM_ORDER_KEY))).toEqual(['app:b', 'app:a'])
-    await expect(loadHomeItemOrder()).resolves.toEqual(['app:b', 'app:a'])
-
-    storage.set(storageKey(APP_STORAGE_ID, HOME_ITEM_ORDER_KEY), { broken: true })
-    await expect(loadHomeItemOrder()).resolves.toEqual([])
-  })
-
-  it('存储读取异常或新键存在非法值时安全回落而不抛错', async () => {
-    storage.set(storageKey(APP_STORAGE_ID, HOME_BROWSE_LAYOUT_KEY), 'invalid-value')
-    storage.set(storageKey(APP_STORAGE_ID, LEGACY_PLUGIN_BROWSE_LAYOUT_KEY), 'icon')
-    await expect(loadHomeBrowseLayout()).resolves.toBe('list')
+  it('存储异常或损坏数据时安全返回空状态而不抛错', async () => {
+    storage.set(storageKey(APP_STORAGE_ID, HOME_DESKTOP_POSITIONS_KEY), 'corrupted')
+    await expect(loadHomeDesktopPositions()).resolves.toEqual({ positions: {}, legacyOrder: [] })
 
     invoke.mockRejectedValueOnce(new Error('io-error')).mockRejectedValueOnce(new Error('io-error'))
-    await expect(loadHomeBrowseLayout()).resolves.toBe('list')
-
-    invoke.mockRejectedValueOnce(new Error('io-error'))
-    await expect(loadHomeItemOrder()).resolves.toEqual([])
+    await expect(loadHomeDesktopPositions()).resolves.toEqual({ positions: {}, legacyOrder: [] })
   })
 })

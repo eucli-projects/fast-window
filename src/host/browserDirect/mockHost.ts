@@ -64,10 +64,35 @@ function storageCompositeKey(args: InvokeArgs): string {
   return `${pluginId}:${key}`
 }
 
+function readPreviewUpdatingAppIds(): string[] {
+  if (typeof window === 'undefined' || !window.location) return []
+  const raw = new URLSearchParams(window.location.search).get('previewAppUpdating')
+  if (!raw) return []
+  const trimmed = raw.trim()
+  if (!trimmed) return []
+  if (trimmed === '1' || trimmed.toLowerCase() === 'true') return ['browser-direct-demo']
+  return trimmed
+    .split(',')
+    .map(id => id.trim())
+    .filter(Boolean)
+}
+
+function previewStoreTaskList() {
+  const now = Date.now()
+  return readPreviewUpdatingAppIds().map(appId => ({
+    appId,
+    version: '1.3.0',
+    action: 'update',
+    phase: 'downloading',
+    status: 'running',
+    progress: { downloadedBytes: 4_800_000, totalBytes: 12_000_000 },
+    updatedAtMs: now,
+  }))
+}
+
 function seedMockStorage(previewEnabled: boolean): void {
   mockStorage.clear()
-  mockStorage.set('__app:homeBrowseLayout', 'list')
-  mockStorage.set('__app:homeItemOrder', [])
+  mockStorage.set('__app:homeDesktopPositions', {})
   mockStorage.set('__app:hostAutoUpdateCheckEnabled', previewEnabled)
   mockStorage.set('__app:hostAutoUpdateCheckIntervalMinutes', DEFAULT_HOST_UPDATE_CHECK_INTERVAL_MINUTES)
   mockStorage.set('__app:hostUpdateDismissedVersion', null)
@@ -164,7 +189,7 @@ const HANDLERS: Record<string, InvokeHandler> = {
   app_registry_load: () => value(REGISTERED_APPS),
   app_status_many: () => value({}),
   app_status: () => value({ running: false }),
-  app_store_task_list: () => value([]),
+  app_store_task_list: () => value(previewStoreTaskList()),
   app_store_task_start: () => value(null),
   app_store_task_cancel: () => value(null),
   app_store_task_dismiss: () => value(null),

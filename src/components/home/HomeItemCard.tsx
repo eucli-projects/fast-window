@@ -1,44 +1,36 @@
 import { Avatar, Box, SvgIcon, Typography } from '@mui/material'
-import type { HomeBrowseLayout, HomeListItem } from '../../constants'
+import { alpha, keyframes } from '@mui/material/styles'
+import type { HomeListItem } from '../../constants'
 import { isDataImageUrl } from '../../utils'
 
-const gridCardSx = {
-  display: 'flex',
-  borderRadius: 2,
-  alignItems: 'stretch',
-  flexDirection: 'column',
-  gap: 1,
-  py: 1.25,
-  px: 1.25,
-  border: 'none',
-} as const
+const ICON_SIZE = 56
+const RING_OUTSET = 5
+const RING_BOX_SIZE = ICON_SIZE + RING_OUTSET * 2
 
-const iconCardSx = {
+const spinUpdateRing = keyframes`
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+`
+
+const iconTileSx = {
+  width: '100%',
+  height: '100%',
   display: 'flex',
-  borderRadius: 2,
   flexDirection: 'column',
   alignItems: 'center',
-  justifyContent: 'center',
-  py: 1.25,
-  px: 1,
-  gap: 0.75,
-} as const
-
-const listCardSx = {
-  display: 'flex',
-  alignItems: 'center',
-  borderRadius: 2,
-  py: 1,
-  px: 1.25,
-} as const
-
-const cardPointerSurfaceSx = {
-  listStyle: 'none',
-  cursor: 'pointer',
+  justifyContent: 'flex-start',
+  borderRadius: '12px',
+  pt: 1.65,
+  pb: 1,
+  px: 0.75,
+  gap: 1.15,
+  boxSizing: 'border-box',
   userSelect: 'none',
-  transition: 'background-color 120ms ease, transform 120ms ease',
-  '&:hover': { bgcolor: 'action.hover' },
-  '&:active': { transform: 'scale(0.995)' },
+  transition: 'background-color 140ms ease, transform 140ms ease, box-shadow 160ms ease',
 } as const
 
 function ShortcutBadge({ avatarSize }: { avatarSize: number }) {
@@ -55,6 +47,7 @@ function ShortcutBadge({ avatarSize }: { avatarSize: number }) {
         position: 'absolute',
         right: -2,
         bottom: -2,
+        zIndex: 2,
         width: badgeSize,
         height: badgeSize,
         borderRadius: '999px',
@@ -72,11 +65,76 @@ function ShortcutBadge({ avatarSize }: { avatarSize: number }) {
   )
 }
 
-function AvatarWithBadges(props: { item: HomeListItem; size: number; avatar: React.ReactNode }) {
-  const { item, size, avatar } = props
+function UpdatingRing({ label }: { label: string }) {
   return (
-    <Box sx={{ position: 'relative', width: size, height: size, flexShrink: 0 }}>
-      {avatar}
+    <Box
+      role="status"
+      aria-label={label}
+      title={label}
+      data-testid="home-item-updating-ring"
+      sx={{
+        position: 'absolute',
+        inset: -RING_OUTSET,
+        width: RING_BOX_SIZE,
+        height: RING_BOX_SIZE,
+        pointerEvents: 'none',
+        zIndex: 1,
+      }}
+    >
+      <Box
+        component="svg"
+        viewBox="0 0 66 66"
+        sx={{
+          width: '100%',
+          height: '100%',
+          display: 'block',
+          animation: `${spinUpdateRing} 1.05s linear infinite`,
+        }}
+      >
+        <Box
+          component="circle"
+          cx="33"
+          cy="33"
+          r="30.5"
+          fill="none"
+          strokeWidth="2.5"
+          sx={theme => ({ stroke: alpha(theme.palette.primary.main, 0.16) })}
+        />
+        <Box
+          component="circle"
+          cx="33"
+          cy="33"
+          r="30.5"
+          fill="none"
+          strokeWidth="2.75"
+          strokeLinecap="round"
+          strokeDasharray="64 130"
+          sx={theme => ({ stroke: theme.palette.primary.main })}
+        />
+      </Box>
+    </Box>
+  )
+}
+
+function AvatarWithBadges({ item }: { item: HomeListItem }) {
+  const hasImage = isDataImageUrl(item.icon)
+
+  return (
+    <Box sx={{ position: 'relative', width: ICON_SIZE, height: ICON_SIZE, flexShrink: 0 }}>
+      {item.updating ? <UpdatingRing label={item.updatingLabel || '正在更新…'} /> : null}
+      <Avatar
+        src={hasImage ? item.icon : undefined}
+        imgProps={{ alt: item.name, draggable: false }}
+        sx={{
+          width: ICON_SIZE,
+          height: ICON_SIZE,
+          fontSize: 26,
+          bgcolor: 'action.hover',
+          color: 'text.primary',
+        }}
+      >
+        {hasImage ? null : item.icon}
+      </Avatar>
       {item.running ? (
         <Box
           title="运行中"
@@ -85,6 +143,7 @@ function AvatarWithBadges(props: { item: HomeListItem; size: number; avatar: Rea
             position: 'absolute',
             right: -1,
             top: -1,
+            zIndex: 2,
             width: 12,
             height: 12,
             borderRadius: '999px',
@@ -93,142 +152,36 @@ function AvatarWithBadges(props: { item: HomeListItem; size: number; avatar: Rea
           })}
         />
       ) : null}
-      {item.iconBadge === 'shortcut-command' ? <ShortcutBadge avatarSize={size} /> : null}
+      {item.iconBadge === 'shortcut-command' ? <ShortcutBadge avatarSize={ICON_SIZE} /> : null}
     </Box>
   )
 }
 
-export function HomeItemCardContent(props: { item: HomeListItem; layout: HomeBrowseLayout }) {
-  const { item, layout } = props
-  const hasImage = isDataImageUrl(item.icon)
-
-  if (layout === 'icon') {
-    return (
-      <>
-        <AvatarWithBadges
-          item={item}
-          size={56}
-          avatar={
-            <Avatar
-              src={hasImage ? item.icon : undefined}
-              imgProps={{ alt: item.name, draggable: false }}
-              sx={{
-                width: 56,
-                height: 56,
-                fontSize: 26,
-                bgcolor: 'action.hover',
-                color: 'text.primary',
-              }}
-            >
-              {hasImage ? null : item.icon}
-            </Avatar>
-          }
-        />
-        <Typography
-          variant="caption"
-          sx={{
-            fontWeight: 700,
-            lineHeight: 1.2,
-            textAlign: 'center',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            display: '-webkit-box',
-            WebkitLineClamp: 2,
-            WebkitBoxOrient: 'vertical',
-          }}
-        >
-          {item.name}
-        </Typography>
-      </>
-    )
-  }
-
-  if (layout === 'grid') {
-    return (
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-        <AvatarWithBadges
-          item={item}
-          size={36}
-          avatar={
-            <Avatar
-              variant="rounded"
-              src={hasImage ? item.icon : undefined}
-              imgProps={{ alt: item.name, draggable: false }}
-              sx={theme => ({
-                width: 36,
-                height: 36,
-                fontSize: 18,
-                bgcolor: theme.palette.action.hover,
-                color: theme.palette.text.primary,
-              })}
-            >
-              {hasImage ? null : item.icon}
-            </Avatar>
-          }
-        />
-        <Box sx={{ minWidth: 0, flex: 1, overflow: 'hidden' }}>
-          <Typography
-            variant="body2"
-            sx={{ fontWeight: 700, lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis' }}
-            noWrap
-          >
-            {item.name}
-          </Typography>
-          <Typography
-            variant="caption"
-            color="text.secondary"
-            sx={{ overflow: 'hidden', textOverflow: 'ellipsis' }}
-            noWrap
-          >
-            {item.description}
-          </Typography>
-        </Box>
-      </Box>
-    )
-  }
-
+export function HomeItemCardContent({ item }: { item: HomeListItem }) {
   return (
     <>
-      <Box component="span" sx={{ minWidth: 44, display: 'inline-flex', flexShrink: 0 }}>
-        <AvatarWithBadges
-          item={item}
-          size={32}
-          avatar={
-            <Avatar
-              variant="rounded"
-              src={hasImage ? item.icon : undefined}
-              imgProps={{ alt: item.name, draggable: false }}
-              sx={theme => ({
-                width: 32,
-                height: 32,
-                fontSize: 18,
-                bgcolor: theme.palette.action.hover,
-                color: theme.palette.text.primary,
-              })}
-            >
-              {hasImage ? null : item.icon}
-            </Avatar>
-          }
-        />
-      </Box>
-      <Box component="span" sx={{ minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column' }}>
-        <Typography variant="body1" fontWeight={600} noWrap>
-          {item.name}
-        </Typography>
-        <Typography variant="body2" color="text.secondary" noWrap>
-          {item.description}
-        </Typography>
-      </Box>
+      <AvatarWithBadges item={item} />
+      <Typography
+        variant="caption"
+        sx={{
+          fontWeight: 650,
+          lineHeight: 1.25,
+          textAlign: 'center',
+          maxWidth: '100%',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          display: '-webkit-box',
+          WebkitLineClamp: 2,
+          WebkitBoxOrient: 'vertical',
+          wordBreak: 'break-word',
+        }}
+      >
+        {item.name}
+      </Typography>
     </>
   )
 }
 
-export function getHomeCardSx(layout: HomeBrowseLayout) {
-  if (layout === 'grid') return gridCardSx
-  if (layout === 'icon') return iconCardSx
-  return listCardSx
-}
-
-export function getHomeCardPointerSurfaceSx() {
-  return cardPointerSurfaceSx
+export function getHomeIconTileSx() {
+  return iconTileSx
 }

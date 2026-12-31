@@ -1,19 +1,12 @@
 import { Box, IconButton, Typography } from '@mui/material'
 import { alpha } from '@mui/material/styles'
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded'
-import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
-import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
-import DragIndicatorRoundedIcon from '@mui/icons-material/DragIndicatorRounded'
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded'
 import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded'
 import StorageRoundedIcon from '@mui/icons-material/StorageRounded'
 import StorefrontRoundedIcon from '@mui/icons-material/StorefrontRounded'
-import ViewListRoundedIcon from '@mui/icons-material/ViewListRounded'
-import ViewModuleRoundedIcon from '@mui/icons-material/ViewModuleRounded'
-import AppsRoundedIcon from '@mui/icons-material/AppsRounded'
 import NavigateBeforeRoundedIcon from '@mui/icons-material/NavigateBeforeRounded'
 import NavigateNextRoundedIcon from '@mui/icons-material/NavigateNextRounded'
-import type { HomeBrowseLayout } from './constants'
 import HostUpdateTitleBadge from './components/HostUpdateTitleBadge'
 
 export interface TitleBarProps {
@@ -30,12 +23,6 @@ export interface TitleBarProps {
   onSettings?: () => void
   onRefresh?: () => void
   refreshDisabled?: boolean
-  reorderMode?: boolean
-  onStartReorder?: () => void
-  onSaveReorder?: () => void
-  onCancelReorder?: () => void
-  browseLayout?: HomeBrowseLayout
-  onToggleBrowseLayout?: () => void
   hostUpdateVersion?: string
   onOpenHostUpdate?: () => void
   onDismissHostUpdate?: () => void
@@ -56,12 +43,6 @@ export default function TitleBar(props: TitleBarProps) {
     onSettings,
     onRefresh,
     refreshDisabled,
-    reorderMode,
-    onStartReorder,
-    onSaveReorder,
-    onCancelReorder,
-    browseLayout,
-    onToggleBrowseLayout,
     hostUpdateVersion,
     onOpenHostUpdate,
     onDismissHostUpdate,
@@ -102,83 +83,40 @@ export default function TitleBar(props: TitleBarProps) {
           data-tauri-drag-region="false"
           sx={{ position: 'absolute', right: 6, display: 'flex', alignItems: 'center', gap: 0.5, WebkitAppRegion: 'no-drag' }}
         >
-          {reorderMode ? (
+          {onPrevWallpaper && onNextWallpaper ? (
             <>
-              {onCancelReorder ? (
-                <IconButton aria-label="取消排序" size="small" onClick={onCancelReorder}>
-                  <CloseRoundedIcon fontSize="small" />
-                </IconButton>
-              ) : null}
-              {onSaveReorder ? (
-                <IconButton aria-label="保存排序" size="small" onClick={onSaveReorder}>
-                  <CheckRoundedIcon fontSize="small" />
-                </IconButton>
-              ) : null}
+              <IconButton aria-label="上一张壁纸" size="small" onClick={onPrevWallpaper} disabled={wallpaperSwitchDisabled}>
+                <NavigateBeforeRoundedIcon fontSize="small" />
+              </IconButton>
+              <IconButton aria-label="下一张壁纸" size="small" onClick={onNextWallpaper} disabled={wallpaperSwitchDisabled}>
+                <NavigateNextRoundedIcon fontSize="small" />
+              </IconButton>
             </>
-          ) : (
-            <>
-              {onPrevWallpaper && onNextWallpaper ? (
-                <>
-                  <IconButton aria-label="上一张壁纸" size="small" onClick={onPrevWallpaper} disabled={wallpaperSwitchDisabled}>
-                    <NavigateBeforeRoundedIcon fontSize="small" />
-                  </IconButton>
-                  <IconButton aria-label="下一张壁纸" size="small" onClick={onNextWallpaper} disabled={wallpaperSwitchDisabled}>
-                    <NavigateNextRoundedIcon fontSize="small" />
-                  </IconButton>
-                </>
-              ) : null}
-              {onRefresh ? (
-                <IconButton aria-label="刷新" size="small" onClick={onRefresh} disabled={refreshDisabled}>
-                  <RefreshRoundedIcon fontSize="small" />
-                </IconButton>
-              ) : null}
-              {onStore ? (
-                <IconButton aria-label="应用商店" size="small" onClick={onStore}>
-                  <StorefrontRoundedIcon fontSize="small" />
-                </IconButton>
-              ) : null}
-              {onAppBackground ? (
-                <IconButton aria-label="后台管理" size="small" onClick={onAppBackground}>
-                  <StorageRoundedIcon fontSize="small" />
-                </IconButton>
-              ) : null}
-              {onToggleBrowseLayout ? (
-                <IconButton
-                  aria-label={
-                    browseLayout === 'list'
-                      ? '切换为网格布局'
-                      : browseLayout === 'grid'
-                        ? '切换为图标布局'
-                        : '切换为列表布局'
-                  }
-                  size="small"
-                  onClick={onToggleBrowseLayout}
-                >
-                  {browseLayout === 'list' ? (
-                    <ViewModuleRoundedIcon fontSize="small" />
-                  ) : browseLayout === 'grid' ? (
-                    <AppsRoundedIcon fontSize="small" />
-                  ) : (
-                    <ViewListRoundedIcon fontSize="small" />
-                  )}
-                </IconButton>
-              ) : null}
-              {onStartReorder ? (
-                <IconButton aria-label="拖拽排序模式" size="small" onClick={onStartReorder}>
-                  <DragIndicatorRoundedIcon fontSize="small" />
-                </IconButton>
-              ) : null}
-              {onSettings ? (
-                <IconButton aria-label="设置" size="small" onClick={onSettings}>
-                  <SettingsRoundedIcon fontSize="small" />
-                </IconButton>
-              ) : null}
-            </>
-          )}
+          ) : null}
+          {onRefresh ? (
+            <IconButton aria-label="刷新" size="small" onClick={onRefresh} disabled={refreshDisabled}>
+              <RefreshRoundedIcon fontSize="small" />
+            </IconButton>
+          ) : null}
+          {onStore ? (
+            <IconButton aria-label="应用商店" size="small" onClick={onStore}>
+              <StorefrontRoundedIcon fontSize="small" />
+            </IconButton>
+          ) : null}
+          {onAppBackground ? (
+            <IconButton aria-label="后台管理" size="small" onClick={onAppBackground}>
+              <StorageRoundedIcon fontSize="small" />
+            </IconButton>
+          ) : null}
+          {onSettings ? (
+            <IconButton aria-label="设置" size="small" onClick={onSettings}>
+              <SettingsRoundedIcon fontSize="small" />
+            </IconButton>
+          ) : null}
         </Box>
       ) : null}
 
-      {!onBack && !reorderMode && hostUpdateVersion && onOpenHostUpdate && onDismissHostUpdate ? (
+      {!onBack && hostUpdateVersion && onOpenHostUpdate && onDismissHostUpdate ? (
         <HostUpdateTitleBadge
           version={hostUpdateVersion}
           onOpen={onOpenHostUpdate}

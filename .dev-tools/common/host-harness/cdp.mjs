@@ -327,12 +327,60 @@ export async function countBySelector(connection, selector) {
   return Number(await evaluate(connection, `document.querySelectorAll(${JSON.stringify(selector)}).length`))
 }
 
-/** 通过原生 CDP 鼠标事件执行真实拖拽（触发可信 pointer/mouse 事件，验证 Muuri 等真实拖拽交互）。 */
+/** 通过原生 CDP 鼠标事件执行指定坐标间的真实拖拽（触发可信 pointer/mouse 事件）。 */
+export async function dragBetweenPoints(
+  connection,
+  { x1, y1, x2, y2 },
+  { steps = 10, stepDelayMs = 18 } = {},
+) {
+  if (Math.hypot(x2 - x1, y2 - y1) <= 10) {
+    throw new CdpError(
+      `拖拽起点与终点过近：(${Math.round(x1)},${Math.round(y1)}) -> (${Math.round(x2)},${Math.round(y2)})`,
+    )
+  }
+  await connection.send('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: x1,
+    y: y1,
+    button: 'none',
+    buttons: 0,
+  })
+  await connection.send('Input.dispatchMouseEvent', {
+    type: 'mousePressed',
+    x: x1,
+    y: y1,
+    button: 'left',
+    buttons: 1,
+    clickCount: 1,
+  })
+  for (let i = 1; i <= steps; i += 1) {
+    const ratio = i / steps
+    await connection.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: x1 + (x2 - x1) * ratio,
+      y: y1 + (y2 - y1) * ratio,
+      button: 'left',
+      buttons: 1,
+    })
+    await sleep(stepDelayMs)
+  }
+  await evaluate(connection, 'new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))')
+  await connection.send('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    x: x2,
+    y: y2,
+    button: 'left',
+    buttons: 0,
+    clickCount: 1,
+  })
+}
+
+/** 通过原生 CDP 鼠标事件执行两元素之间的真实拖拽。 */
 export async function dragBetweenSelectors(
   connection,
   sourceSelector,
   targetSelector,
-  { steps = 12, stepDelayMs = 25, offsetY = 12 } = {},
+  { steps = 10, stepDelayMs = 18, offsetY = 0 } = {},
 ) {
   const coords = await evaluate(connection, `(() => {
     const src = document.querySelector(${JSON.stringify(sourceSelector)})
@@ -351,52 +399,7 @@ export async function dragBetweenSelectors(
   if (!coords) {
     throw new CdpError(`拖拽目标未就绪或不可见：${sourceSelector} -> ${targetSelector}`)
   }
-  if (Math.hypot(coords.x2 - coords.x1, coords.y2 - coords.y1) <= 10) {
-    throw new CdpError(
-      `拖拽起点与终点过近（可能尚未完成布局）：(${Math.round(coords.x1)},${Math.round(coords.y1)}) -> (${Math.round(coords.x2)},${Math.round(coords.y2)})`,
-    )
-  }
-  await connection.send('Input.dispatchMouseEvent', {
-    type: 'mouseMoved',
-    x: coords.x1,
-    y: coords.y1,
-    button: 'none',
-    buttons: 0,
-  })
-  await connection.send('Input.dispatchMouseEvent', {
-    type: 'mousePressed',
-    x: coords.x1,
-    y: coords.y1,
-    button: 'left',
-    buttons: 1,
-    clickCount: 1,
-  })
-  for (let i = 1; i <= steps; i += 1) {
-    const ratio = i / steps
-    await connection.send('Input.dispatchMouseEvent', {
-      type: 'mouseMoved',
-      x: coords.x1 + (coords.x2 - coords.x1) * ratio,
-      y: coords.y1 + (coords.y2 - coords.y1) * ratio,
-      button: 'left',
-      buttons: 1,
-    })
-    if (i === 2) {
-      // 越过起拖阈值后等两帧 rAF，确保 Muuri 的异步 _applyStart 落稳后再继续推进拖拽位移。
-      await evaluate(connection, 'new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))')
-    }
-    await sleep(stepDelayMs)
-  }
-  // 等浏览器跑完两帧 rAF 与一次排序心跳，避免 --disable-gpu 环境下 mouseReleased 抢先取消最后一帧拖拽位移。
-  await evaluate(connection, 'new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))')
-  await sleep(50)
-  await connection.send('Input.dispatchMouseEvent', {
-    type: 'mouseReleased',
-    x: coords.x2,
-    y: coords.y2,
-    button: 'left',
-    buttons: 0,
-    clickCount: 1,
-  })
+  await dragBetweenPoints(connection, coords, { steps, stepDelayMs })
 }
 
 /**

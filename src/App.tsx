@@ -21,9 +21,16 @@ import {
 import { hostTextFieldSx } from './components/hostUiStyles'
 import TitleBar from './TitleBar'
 import { useHostAutoUpdateController } from './hostUpdate/useHostUpdateCheck'
-import HomeItemListView from './components/home/HomeItemListView'
+import { useStoreTasks } from './appStore/useStoreTasks'
+import HomeDesktopGrid from './components/home/HomeDesktopGrid'
 import HomeContextMenu, { type ContextMenuAction } from './components/home/HomeContextMenu'
-import { applyHomeItemOrder } from './components/home/homeItemOrder'
+import {
+  DEFAULT_DESKTOP_COLUMNS,
+  moveDesktopItem,
+  seedPositionsFromLegacyOrder,
+  type GridCoord,
+  type HomeDesktopPositions,
+} from './components/home/desktopGridLayout'
 import AppDetailDialog from './apps/AppDetailDialog'
 import { useRegisteredApps } from './apps/useRegisteredApps'
 import { getAppStatuses, launchAppWithFeedback, openAppFolder, restartApp } from './apps/appLauncher'
@@ -41,31 +48,17 @@ import type { AppRegistrationEditRequest, AppStatus, RegisteredApp, RegisteredAp
 import { useWallpaper } from './useWallpaper'
 import { useHostHomeRefresh } from './host/useHostHomeRefresh'
 import {
-  loadHomeBrowseLayout,
-  loadHomeItemOrder,
-  saveHomeBrowseLayout,
-  saveHomeItemOrder,
+  loadHomeDesktopPositions,
+  saveHomeDesktopPositions,
 } from './host/homePreferences'
 import { useSearch } from './useSearch'
 import { blockShortcutActivationLeak } from './shortcutActivationGuard'
-import type { HomeBrowseLayout, HomeListItem } from './constants'
+import type { HomeListItem } from './constants'
 import { APP_TITLE } from './constants'
 import { readIconImageDataUrl, type IconImageSource } from './iconImageInput'
 import { HostAppearanceProvider, useHostAppearanceValue } from './components/hostAppearance'
 
 type HostPageId = 'settings' | 'store' | 'appBackground'
-
-function nextBrowseLayout(current: HomeBrowseLayout): HomeBrowseLayout {
-  if (current === 'list') return 'grid'
-  if (current === 'grid') return 'icon'
-  return 'list'
-}
-
-function browseLayoutToastLabel(layout: HomeBrowseLayout): string {
-  if (layout === 'grid') return '已切换：网格布局'
-  if (layout === 'icon') return '已切换：图标布局'
-  return '已切换：列表布局'
-}
 
 function App() {
   // Toast
@@ -88,11 +81,10 @@ function App() {
     update: updateRegisteredApp,
   } = registeredAppsCtx
   const [registeredAppStatuses, setRegisteredAppStatuses] = useState<Record<string, AppStatus>>({})
-  const [browseLayout, setBrowseLayout] = useState<HomeBrowseLayout>('list')
-  const [homeItemOrder, setHomeItemOrder] = useState<string[]>([])
-  const userEditedLayoutRef = useRef(false)
-  const userEditedOrderRef = useRef(false)
+  const [desktopPositions, setDesktopPositions] = useState<HomeDesktopPositions>({})
+  const userEditedDesktopRef = useRef(false)
   const [appVersion, setAppVersion] = useState('')
+  const storeTasks = useStoreTasks()
   const {
     checkState: hostUpdateState,
     check: checkHostUpdate,
@@ -104,17 +96,14 @@ function App() {
     focusHostUpdate: false,
   })
 
-  const rawHomeItems: HomeListItem[] = useMemo(() => {
-    return buildRegisteredAppListItems(registeredApps, registeredAppStatuses)
-  }, [registeredApps, registeredAppStatuses])
-
   const homeItems: HomeListItem[] = useMemo(() => {
-    return applyHomeItemOrder(rawHomeItems, homeItemOrder)
-  }, [rawHomeItems, homeItemOrder])
+    return buildRegisteredAppListItems(registeredApps, registeredAppStatuses, storeTasks)
+  }, [registeredApps, registeredAppStatuses, storeTasks])
 
   // Search
   const search = useSearch(homeItems)
   const { query, setQuery, filtered: displayItems } = search
+  const searchActive = query.trim().length > 0
 
   // Active host page
   const [activeHostPage, setActiveHostPage] = useState<HostPageId | null>(null)
@@ -123,13 +112,6 @@ function App() {
   const wallpaperCtx = useWallpaper()
   const { wallpaper, switching: wallpaperSwitching, cycle: cycleWallpaper } = wallpaperCtx
   const hostAppearance = useHostAppearanceValue(wallpaper)
-
-  // Reorder (Muuri)
-  const [reorderMode, setReorderMode] = useState(false)
-  const [reorderSessionKey, setReorderSessionKey] = useState(0)
-  const [reorderSessionItems, setReorderSessionItems] = useState<HomeListItem[]>([])
-  const reorderDraftOrderRef = useRef<string[]>([])
-  const reorderQueryBackupRef = useRef<string>('')
 
   // Context menu
   const [itemMenu, setItemMenu] = useState<{ item: HomeListItem; mouseX: number; mouseY: number } | null>(null)
@@ -148,11 +130,13 @@ function App() {
       console.warn('[host-update] failed to read host version:', error)
     })
     void loadRegisteredApps()
-    void loadHomeBrowseLayout().then(layout => {
-      if (!userEditedLayoutRef.current) setBrowseLayout(layout)
-    })
-    void loadHomeItemOrder().then(order => {
-      if (!userEditedOrderRef.current) setHomeItemOrder(order)
+    void loadHomeDesktopPositions().then(({ positions, legacyOrder }) => {
+      if (userEditedDesktopRef.current) return
+      if (Object.keys(positions).length > 0) {
+        setDesktopPositions(positions)
+      } else if (legacyOrder.length > 0) {
+        setDesktopPositions(seedPositionsFromLegacyOrder(legacyOrder, DEFAULT_DESKTOP_COLUMNS))
+      }
     })
     void wallpaperCtx.load()
   }, [])
@@ -236,15 +220,15 @@ function App() {
 
   // === Handlers ===
 
-  const toggleBrowseLayout = useCallback(() => {
-    const next = nextBrowseLayout(browseLayout)
-    userEditedLayoutRef.current = true
-    setBrowseLayout(next)
-    void saveHomeBrowseLayout(next).catch(error => {
-      console.warn('[home] failed to save browse layout:', error)
+  const handleMoveDesktopItem = useCallback((itemId: string, target: GridCoord, columns: number) => {
+    const next = moveDesktopItem(homeItems, desktopPositions, columns, itemId, target)
+    if (next === desktopPositions) return
+    userEditedDesktopRef.current = true
+    setDesktopPositions(next)
+    void saveHomeDesktopPositions(next).catch(error => {
+      console.warn('[home] failed to save desktop positions:', error)
     })
-    showToast(browseLayoutToastLabel(next))
-  }, [browseLayout, showToast])
+  }, [desktopPositions, homeItems])
 
   const activateRegisteredAppShortcut = useCallback(async (app: RegisteredApp, shortcut: RegisteredAppShortcut) => {
     try {
@@ -449,57 +433,14 @@ function App() {
   ])
 
   const handleItemActivate = useCallback((item: HomeListItem) => {
-    if (reorderMode) return
     activateListItem(item)
-  }, [reorderMode, activateListItem])
+  }, [activateListItem])
 
   const handleContextMenu = useCallback((e: React.MouseEvent, item: HomeListItem) => {
     e.preventDefault()
     e.stopPropagation()
-    if (reorderMode) return
     setItemMenu({ item, mouseX: e.clientX, mouseY: e.clientY })
-  }, [reorderMode])
-
-  // Muuri reorder
-  const startReorder = useCallback(() => {
-    if (homeItems.length < 2) {
-      showToast('至少需要两个应用条目才能排序')
-      return
-    }
-    setItemMenu(null)
-    reorderQueryBackupRef.current = query
-    reorderDraftOrderRef.current = homeItems.map(item => item.id)
-    setReorderSessionItems(homeItems)
-    setReorderSessionKey(prev => prev + 1)
-    setQuery('')
-    setReorderMode(true)
-    showToast('进入拖拽排序模式：拖动应用调整顺序，点右上角保存')
-  }, [homeItems, query, setQuery, showToast])
-
-  const handleMuuriOrderChange = useCallback((orderedIds: string[]) => {
-    reorderDraftOrderRef.current = orderedIds
   }, [])
-
-  const cancelReorder = useCallback(() => {
-    setReorderMode(false)
-    setReorderSessionItems([])
-    reorderDraftOrderRef.current = []
-    setQuery(reorderQueryBackupRef.current)
-    showToast('已取消排序')
-  }, [setQuery, showToast])
-
-  const saveReorder = useCallback(() => {
-    const nextOrder = reorderDraftOrderRef.current.slice()
-    userEditedOrderRef.current = true
-    setHomeItemOrder(nextOrder)
-    setReorderMode(false)
-    setReorderSessionItems([])
-    setQuery(reorderQueryBackupRef.current)
-    void saveHomeItemOrder(nextOrder).catch(error => {
-      console.warn('[home] failed to save home item order:', error)
-    })
-    showToast('排序已保存')
-  }, [setQuery, showToast])
 
   // === Render helpers ===
 
@@ -511,16 +452,12 @@ function App() {
 
   const handleShellKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key !== 'Escape') return
-    if (reorderMode) {
-      cancelReorder()
-      return
-    }
     if (activeHostPage) {
       closeActiveView()
       return
     }
     void getCurrentWindow().hide()
-  }, [activeHostPage, cancelReorder, closeActiveView, reorderMode])
+  }, [activeHostPage, closeActiveView])
   const blockListShortcutActivationLeak = useCallback((e: React.KeyboardEvent) => {
     if (showContentView) return
     blockShortcutActivationLeak(e)
@@ -624,8 +561,6 @@ function App() {
     </>
   )
 
-  const visibleItems = reorderMode ? reorderSessionItems : displayItems
-
   return (
     <HostAppearanceProvider value={hostAppearance}>
       <Box
@@ -663,17 +598,11 @@ function App() {
                   onPrevWallpaper={canSwitchWallpaper ? () => cycleWallpaper(-1) : undefined}
                   onNextWallpaper={canSwitchWallpaper ? () => cycleWallpaper(1) : undefined}
                   wallpaperSwitchDisabled={wallpaperSwitching}
-                  onRefresh={reorderMode ? undefined : refreshHome}
+                  onRefresh={refreshHome}
                   refreshDisabled={refreshingHome || loading}
-                  browseLayout={browseLayout}
-                  onToggleBrowseLayout={reorderMode ? undefined : toggleBrowseLayout}
-                  onStartReorder={reorderMode ? undefined : startReorder}
-                  reorderMode={reorderMode}
-                  onCancelReorder={reorderMode ? cancelReorder : undefined}
-                  onSaveReorder={reorderMode ? saveReorder : undefined}
-                  onSettings={reorderMode ? undefined : () => openHostPage('settings')}
-                  onStore={reorderMode ? undefined : () => openHostPage('store')}
-                  onAppBackground={reorderMode ? undefined : () => openHostPage('appBackground')}
+                  onSettings={() => openHostPage('settings')}
+                  onStore={() => openHostPage('store')}
+                  onAppBackground={() => openHostPage('appBackground')}
                   hostUpdateVersion={hostUpdatePrompt?.version}
                   onOpenHostUpdate={hostUpdatePrompt ? openHostUpdateSettings : undefined}
                   onDismissHostUpdate={hostUpdatePrompt ? dismissHostUpdatePrompt : undefined}
@@ -696,7 +625,6 @@ function App() {
                       value={query}
                       onChange={e => setQuery(e.target.value)}
                       placeholder="输入关键词搜索应用..."
-                      disabled={reorderMode}
                       sx={hostTextFieldSx}
                       InputProps={{
                         startAdornment: (
@@ -708,19 +636,18 @@ function App() {
                   </Box>
 
                   <Box sx={{ flex: 1, overflow: 'auto', p: 1 }}>
-                    {visibleItems.length === 0 ? (
+                    {displayItems.length === 0 ? (
                       <AppHomeEmptyState
                         loading={loading}
                         onOpenStore={() => openHostPage('store')}
                         onRefresh={() => void refreshHome()}
                       />
                     ) : (
-                      <HomeItemListView
-                        items={visibleItems}
-                        browseLayout={browseLayout}
-                        reorderMode={reorderMode}
-                        reorderSessionKey={reorderSessionKey}
-                        onOrderChange={handleMuuriOrderChange}
+                      <HomeDesktopGrid
+                        items={displayItems}
+                        positions={desktopPositions}
+                        searchActive={searchActive}
+                        onMoveItem={handleMoveDesktopItem}
                         onActivate={handleItemActivate}
                         onContextMenu={handleContextMenu}
                       />
