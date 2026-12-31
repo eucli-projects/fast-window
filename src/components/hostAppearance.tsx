@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { DEFAULT_WALLPAPER_VIEW, type WallpaperSettings, type WallpaperView } from '../wallpaper'
+import { buildWallpaperImageUrl } from './home/wallpaperLayerState'
 
 export type HostSurfaceMode = 'solid' | 'glass'
 
@@ -34,7 +35,9 @@ export function createHostAppearance(wallpaper: WallpaperSettings | null): HostA
     wallpaper,
     glassEnabled,
     surfaceMode: glassEnabled ? 'glass' : 'solid',
-    wallpaperUrl: glassEnabled ? `${convertFileSrc('wallpaper', 'wallpaper')}?rev=${wallpaper.rev ?? 0}` : '',
+    wallpaperUrl: glassEnabled
+      ? buildWallpaperImageUrl(convertFileSrc('wallpaper', 'wallpaper'), wallpaper.activeId, wallpaper.rev ?? 0)
+      : '',
     wallpaperView: resolveWallpaperView(wallpaper),
     titlebarOpacity: clampNumber(wallpaper?.titlebarOpacity, 0.62, 0, 1),
     titlebarBlur: clampNumber(wallpaper?.titlebarBlur, 12, 0, 40),

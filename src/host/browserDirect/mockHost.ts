@@ -94,7 +94,53 @@ function previewStoreTaskList() {
   }))
 }
 
+const PREVIEW_WALLPAPER_ITEMS = [
+  { id: 'wp-a', rev: 1, filePath: '/browser-direct/wallpaper/wp-a.svg', view: { x: 10, y: 95, scale: 1.8 } },
+  { id: 'wp-b', rev: 2, filePath: '/browser-direct/wallpaper/wp-b.svg', view: { x: 85, y: 5, scale: 1.0 } },
+] as const
+
+let previewWallpaperIndex = 0
+
+export function readPreviewWallpaperBaseUrl(): string | null {
+  if (typeof window === 'undefined' || !window.location) return null
+  const raw = new URLSearchParams(window.location.search).get('previewWallpaperBase')
+  if (!raw) return null
+  try {
+    const parsed = new URL(raw.trim())
+    if (parsed.protocol !== 'http:') return null
+    if (parsed.hostname !== '127.0.0.1' && parsed.hostname !== 'localhost') return null
+    return parsed.origin
+  } catch {
+    return null
+  }
+}
+
+function buildCurrentWallpaperSettings() {
+  if (!readPreviewWallpaperBaseUrl()) return DEFAULT_WALLPAPER
+  const active = PREVIEW_WALLPAPER_ITEMS[previewWallpaperIndex] ?? PREVIEW_WALLPAPER_ITEMS[0]
+  return {
+    enabled: true,
+    opacity: 0.9,
+    blur: 0,
+    titlebarOpacity: 0.62,
+    titlebarBlur: 12,
+    filePath: active.filePath,
+    rev: active.rev,
+    items: PREVIEW_WALLPAPER_ITEMS.map(({ id, rev }) => ({ id, rev })),
+    activeId: active.id,
+    view: active.view,
+  }
+}
+
+function cyclePreviewWallpaper(args: InvokeArgs): Promise<unknown> {
+  const delta = typeof args?.delta === 'number' && Number.isFinite(args.delta) ? Math.trunc(args.delta) : 1
+  const len = PREVIEW_WALLPAPER_ITEMS.length
+  previewWallpaperIndex = ((previewWallpaperIndex + delta) % len + len) % len
+  return value(buildCurrentWallpaperSettings())
+}
+
 function seedMockStorage(previewEnabled: boolean): void {
+  previewWallpaperIndex = 0
   mockStorage.clear()
   // 故意在 (4, 2) 预埋一条字母序靠前的已删除快捷入口幽灵坐标，
   // 让 verify-ui-light 每次实测都能直接验证幽灵坐标不会阻挡现役图标落格。
@@ -204,7 +250,8 @@ const HANDLERS: Record<string, InvokeHandler> = {
   app_store_task_cancel: () => value(null),
   app_store_task_dismiss: () => value(null),
   inspect_store_app_states: storeAppStates,
-  get_wallpaper_settings: () => value(DEFAULT_WALLPAPER),
+  get_wallpaper_settings: () => value(buildCurrentWallpaperSettings()),
+  cycle_wallpaper: cyclePreviewWallpaper,
   get_wake_shortcut: () => value('control+alt+Space'),
   get_auto_start: () => value({ supported: false, enabled: false, scope: 'unsupported' }),
   get_main_window_focus_mode: () => value('autoHide'),

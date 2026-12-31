@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react'
 import {
   Alert,
   Box,
@@ -14,6 +15,12 @@ import { hostButtonSx } from './hostUiStyles'
 import type { ContextMenuAction } from './home/HomeContextMenu'
 import type { HomeListItem } from '../constants'
 import type { WallpaperSettings, WallpaperView } from '../wallpaper'
+import {
+  commitLoadedWallpaperFrame,
+  resolveWallpaperLayers,
+  syncPresentedView,
+  type WallpaperFrame,
+} from './home/wallpaperLayerState'
 import {
   appStopConfirmLabel,
   appStopDialogDescription,
@@ -103,27 +110,81 @@ export function AppWallpaperLayer(props: {
   wallpaperView: WallpaperView
 }) {
   const { wallpaperUrl, wallpaper, wallpaperView } = props
-  if (!wallpaperUrl) return null
+  const targetUrl = wallpaperUrl || ''
+  const [presented, setPresented] = useState<WallpaperFrame | null>(() =>
+    targetUrl ? { url: targetUrl, view: wallpaperView } : null,
+  )
+
+  const latestTargetRef = useRef<WallpaperFrame>({ url: targetUrl, view: wallpaperView })
+  latestTargetRef.current = { url: targetUrl, view: wallpaperView }
+
+  // 渲染期同源同步（零 useEffect）：
+  // 1. 壁纸关闭时清空展示帧；
+  // 2. 同张壁纸微调视角时同步刷新已展示帧视角，避免下次切图时闪回旧视角。
+  const syncedPresented = syncPresentedView(presented, targetUrl, wallpaperView)
+  if (syncedPresented !== presented) {
+    setPresented(syncedPresented)
+  }
+
+  const layers = resolveWallpaperLayers(syncedPresented, targetUrl, wallpaperView)
+  if (layers.length === 0) return null
+
+  const commitFrame = (loadedUrl: string) => {
+    setPresented(current =>
+      commitLoadedWallpaperFrame({
+        current,
+        loadedUrl,
+        latestTargetUrl: latestTargetRef.current.url,
+        latestTargetView: latestTargetRef.current.view,
+      }),
+    )
+  }
+
+  const handleImageLoad = (loadedUrl: string, img: HTMLImageElement) => {
+    const decodePromise = typeof img.decode === 'function' ? img.decode() : Promise.resolve()
+    void decodePromise
+      .catch(() => undefined)
+      .then(() => commitFrame(loadedUrl))
+  }
+
+  const blurPx = Math.max(0, Math.min(40, wallpaper?.blur ?? 0))
+
   return (
     <Box
       aria-hidden
+      data-testid="app-wallpaper-layer"
       sx={{
         position: 'absolute', inset: 0, zIndex: 0, pointerEvents: 'none',
         opacity: Math.max(0, Math.min(1, wallpaper?.opacity ?? 0.65)),
       }}
     >
-      <Box
-        component="img" alt="" draggable={false} src={wallpaperUrl}
-        sx={{
-          position: 'absolute', inset: 0, width: '100%', height: '100%',
-          objectFit: 'cover',
-          objectPosition: `${wallpaperView.x}% ${wallpaperView.y}%`,
-          transform: `scale(${wallpaperView.scale * 1.05})`,
-          transformOrigin: `${wallpaperView.x}% ${wallpaperView.y}%`,
-          filter: `blur(${Math.max(0, Math.min(40, wallpaper?.blur ?? 0))}px)`,
-          userSelect: 'none',
-        }}
-      />
+      {layers.map(layer => (
+        <Box
+          key={layer.url}
+          component="img"
+          alt=""
+          draggable={false}
+          decoding="async"
+          src={layer.url}
+          data-wallpaper-role={layer.role}
+          onLoad={event => handleImageLoad(layer.url, event.currentTarget as HTMLImageElement)}
+          onError={() => commitFrame(layer.url)}
+          sx={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            objectPosition: `${layer.view.x}% ${layer.view.y}%`,
+            transform: `scale(${layer.view.scale * 1.05})`,
+            transformOrigin: `${layer.view.x}% ${layer.view.y}%`,
+            filter: `blur(${blurPx}px)`,
+            opacity: layer.visible ? 1 : 0,
+            zIndex: layer.role === 'staging' ? 1 : 0,
+            userSelect: 'none',
+          }}
+        />
+      ))}
     </Box>
   )
 }

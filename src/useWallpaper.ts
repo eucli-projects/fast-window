@@ -33,7 +33,6 @@ export function useWallpaper() {
     try {
       const wp = await cycleWallpaperCmd(delta)
       setWallpaper(wp)
-      window.dispatchEvent(new CustomEvent('fast-window:wallpaper-changed'))
     } catch (e) {
       console.warn('[wallpaper] failed to cycle:', e)
     } finally {
