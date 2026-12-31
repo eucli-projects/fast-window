@@ -8,7 +8,7 @@
 
 | 工具 | 干嘛的 | 入口 |
 | --- | --- | --- |
-| [verify-app-lint](verify-app-lint/README.md) | 前端与双 Rust crate 静态检查插槽：`tsc --noEmit`、类型感知 `eslint .`、`src-tauri` 与 `fastwindow-cli` 双 crate `cargo clippy -- -D warnings`；`--rust-test` 执行双 crate 单元测试 | `node .dev-tools/general-verification-tools/verify-app-lint/run.mjs` |
+| [verify-app-lint](verify-app-lint/README.md) | 前端与双 Rust crate 静态检查插槽：`tsc --noEmit`、类型感知 `eslint .`、`src-tauri` 与 `fastwindow-cli` 双 crate `cargo clippy -- -D warnings`；支持 `--frontend-only` / `--rust-only` 按栈分流与 `--rust-test` 双 crate 单元测试 | `node .dev-tools/general-verification-tools/verify-app-lint/run.mjs` |
 | [verify-host-isolation](verify-host-isolation/README.md) | 宿主完整自隔离自检器：双宿主并发隔离、数据目录锁冲突拒绝、控制端口冲突拒绝、参数覆盖优先级、哨兵目录零越界与停机清零 | `node .dev-tools/general-verification-tools/verify-host-isolation/run.mjs` |
 | [verify-host-testdata](verify-host-testdata/README.md) | 宿主测试数据端到端验收：生成器契约自检、`showcase` 真实宿主装载与界面展示、故障样本负向注册与注册表零篡改 | `node .dev-tools/general-verification-tools/verify-host-testdata/run.mjs` |
 | [verify-ui-light](verify-ui-light/README.md) | 轻量界面直连档：受控浏览器适配层 + 无头 CDP 验证主页应用与快捷入口搜索、设置、应用商店与应用注册视图 | `node .dev-tools/general-verification-tools/verify-ui-light/run.mjs` |
@@ -39,4 +39,4 @@
 go -C .dev-tools run ./cmd/run-actions --root .. atom-test-app-plugins
 ```
 
-<!-- edm-dep: eucli-run.json @ 507f6df8b3ec -->
+<!-- edm-dep: eucli-run.json @ 2ce2adc49609 -->

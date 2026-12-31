@@ -22,8 +22,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    name: Build & Verify Host MSI (Windows)
+  verify-nonrust:
+    name: Verify Non-Rust Unit & Property Tests (Windows)
     runs-on: windows-latest
 
     steps:
@@ -45,16 +45,13 @@ jobs:
           go-version-file: .dev-tools/go.mod
           cache: false
 
-      - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Cargo artifacts
-        uses: Swatinem/rust-cache@v2
+      - name: Cache Go build cache
+        uses: actions/cache@v4
         with:
-          shared-key: rust-host
-          workspaces: |
-            src-tauri
-            fastwindow-cli
+          path: ${{ runner.temp }}\go-build-cache
+          key: ${{ runner.os }}-go-build-${{ hashFiles('.dev-tools/go.mod', '.dev-tools/**/*.go') }}
+          restore-keys: |
+            ${{ runner.os }}-go-build-
 
       - name: Install golangci-lint
         uses: golangci/golangci-lint-action@v9
@@ -112,8 +109,71 @@ jobs:
       - name: Check host version consistency
         run: node scripts/bump-host-version.mjs --check
 
-      - name: Run unit & property tests
-        run: go -C .dev-tools run ./cmd/run-actions --root .. verify-unit
+      - name: Run non-Rust unit & property tests
+        env:
+          GOCACHE: ${{ runner.temp }}\go-build-cache
+        run: go -C .dev-tools run ./cmd/run-actions --root .. verify-unit-nonrust
+
+  verify-rust:
+    name: Verify Rust Unit & Property Tests (Windows)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts (check/test)
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust-host-check
+          workspaces: |
+            src-tauri
+            fastwindow-cli
+
+      - name: Run Rust unit & property tests
+        run: node .dev-tools/general-verification-tools/verify-app-lint/run.mjs --rust-test
+
+  build:
+    name: Build Host Windows MSI (Windows)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts (release)
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust-host-release
+          workspaces: |
+            src-tauri
+            fastwindow-cli
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check host version consistency
+        run: node scripts/bump-host-version.mjs --check
 
       - name: Build host Windows MSI installer
         run: node scripts/build-host-msi.mjs --keep-version
@@ -128,7 +188,7 @@ jobs:
 
   release:
     name: Publish Host MSI Release
-    needs: [build]
+    needs: [verify-nonrust, verify-rust, build]
     permissions:
       contents: write
     uses: eucli-projects/fast-window-release-workflows/.github/workflows/release-fw-host.yml@main

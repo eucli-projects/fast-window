@@ -23,7 +23,7 @@ export function assertRepoRoot(startDir) {
 }
 
 export function captureGitStatus(repoRoot) {
-  const result = spawnSync('git', ['status', '--porcelain=v1'], {
+  const result = spawnSync('git', ['--no-optional-locks', 'status', '--porcelain=v1'], {
     cwd: repoRoot,
     encoding: 'utf8',
     windowsHide: true,
