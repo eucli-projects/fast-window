@@ -43,6 +43,16 @@ describe('顶部栏左侧宿主更新胶囊徽章', () => {
     expect(html).toContain('data-testid="host-update-badge-dismiss"')
     expect(html).toContain('发现新版本 v1.11.0')
     expect(html).toContain('aria-label="忽略版本 v1.11.0"')
+
+    const tree = HostUpdateTitleBadge({
+      version: '1.11.0',
+      onOpen: () => {},
+      onDismiss: () => {},
+    })
+    const containerStyle = tree.props.sx(appTheme)
+    expect(containerStyle.backgroundColor).toBe(appTheme.palette.primary.main)
+    expect(containerStyle.background).toBeUndefined()
+    expect(containerStyle['&:hover'].backgroundColor).toBe(appTheme.palette.primary.dark)
   })
 
   it('无新版本或处于子页面（含返回按钮）时不渲染胶囊徽章', () => {

@@ -31,16 +31,16 @@ function capsuleContainerSx(theme: Theme) {
     alignItems: 'center',
     borderRadius: 999,
     border: 0,
-    background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.primary.dark} 100%)`,
-    color: theme.palette.common.white,
-    boxShadow: `0 4px 14px ${alpha(theme.palette.primary.main, 0.34)}, 0 1px 3px ${alpha(theme.palette.common.black, 0.16)}`,
+    backgroundColor: theme.palette.primary.main,
+    color: theme.palette.primary.contrastText,
+    boxShadow: `0 4px 14px ${alpha(theme.palette.primary.main, 0.3)}, 0 1px 3px ${alpha(theme.palette.common.black, 0.14)}`,
     overflow: 'hidden',
-    transition: 'transform 160ms ease, box-shadow 160ms ease, filter 160ms ease',
+    transition: 'transform 160ms ease, background-color 160ms ease, box-shadow 160ms ease',
     WebkitAppRegion: 'no-drag',
     '&:hover': {
       transform: 'translateY(calc(-50% - 0.5px))',
-      boxShadow: `0 6px 18px ${alpha(theme.palette.primary.main, 0.44)}, 0 2px 4px ${alpha(theme.palette.common.black, 0.2)}`,
-      filter: 'brightness(1.04)',
+      backgroundColor: theme.palette.primary.dark,
+      boxShadow: `0 6px 18px ${alpha(theme.palette.primary.main, 0.38)}, 0 2px 4px ${alpha(theme.palette.common.black, 0.18)}`,
     },
   }
 }
