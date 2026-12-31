@@ -149,10 +149,15 @@ export const hostToggleGroupSx = {
 } as const
 
 export const hostTabsSx = {
-  minHeight: 40,
+  minHeight: 36,
+  maxWidth: '100%',
   '& .MuiTabs-indicator': { display: 'none' },
+  '& .MuiTabs-flexContainer': { alignItems: 'center' },
   '& .MuiTab-root': {
     minHeight: 36,
+    minWidth: 'auto',
+    px: 2.25,
+    py: 0.75,
     borderRadius: 999,
     textTransform: 'none',
     mx: 0.25,

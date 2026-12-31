@@ -487,31 +487,50 @@ export default function SettingsView(props: {
       <HostPageHeader title="设置" onBack={onBack} translucent={hostAppearance.glassEnabled} />
 
       <Box sx={appRegistrationActive ? hostPageFillSx : hostPageScrollSx}>
-        <Box sx={toolbarSx}>
-          <Tabs
-            value={tabIndex}
-            onChange={(_, next) => {
-              const nextIndex = typeof next === 'number' ? next : TAB_GENERAL
-              if ((recording || modeShortcutRecording) && nextIndex !== tabIndex) {
-                setRecording(false)
-                setModeShortcutRecording(false)
-                toast('已取消录制')
-              }
-              setTabIndex(nextIndex)
-            }}
-            variant="scrollable"
-            allowScrollButtonsMobile
-            aria-label="设置分类"
-            sx={hostTabsSx}
+        <Box
+          data-testid="settings-tabs-row"
+          sx={{ display: 'flex', justifyContent: 'center', width: '100%', flexShrink: 0 }}
+        >
+          <Box
+            data-testid="settings-tabs-pill"
+            sx={[
+              toolbarSx,
+              {
+                display: 'inline-flex',
+                width: 'fit-content',
+                maxWidth: '100%',
+                minWidth: 0,
+                borderRadius: 999,
+                px: 0.5,
+                py: 0.5,
+              },
+            ]}
           >
-            <Tab value={TAB_GENERAL} label="常规" id="settings-tab-0" aria-controls="settings-tabpanel-0" />
-            <Tab value={TAB_APPEARANCE} label="外观" id="settings-tab-1" aria-controls="settings-tabpanel-1" />
-            <Tab value={TAB_DATA} label="数据" id="settings-tab-2" aria-controls="settings-tabpanel-2" />
-            <Tab value={TAB_APP_REGISTRATION} label="应用注册" id="settings-tab-3" aria-controls="settings-tabpanel-3" />
-            <Tab value={TAB_SHORTCUT} label="快捷键" id="settings-tab-4" aria-controls="settings-tabpanel-4" />
-            <Tab value={TAB_ABOUT} label="关于" id="settings-tab-5" aria-controls="settings-tabpanel-5" />
-            {IS_HOST_DEV_PROFILE ? <Tab value={TAB_DEV} label="Dev" id="settings-tab-6" aria-controls="settings-tabpanel-6" /> : null}
-          </Tabs>
+            <Tabs
+              value={tabIndex}
+              onChange={(_, next) => {
+                const nextIndex = typeof next === 'number' ? next : TAB_GENERAL
+                if ((recording || modeShortcutRecording) && nextIndex !== tabIndex) {
+                  setRecording(false)
+                  setModeShortcutRecording(false)
+                  toast('已取消录制')
+                }
+                setTabIndex(nextIndex)
+              }}
+              variant="scrollable"
+              allowScrollButtonsMobile
+              aria-label="设置分类"
+              sx={hostTabsSx}
+            >
+              <Tab value={TAB_GENERAL} label="常规" id="settings-tab-0" aria-controls="settings-tabpanel-0" />
+              <Tab value={TAB_APPEARANCE} label="外观" id="settings-tab-1" aria-controls="settings-tabpanel-1" />
+              <Tab value={TAB_DATA} label="数据" id="settings-tab-2" aria-controls="settings-tabpanel-2" />
+              <Tab value={TAB_APP_REGISTRATION} label="应用注册" id="settings-tab-3" aria-controls="settings-tabpanel-3" />
+              <Tab value={TAB_SHORTCUT} label="快捷键" id="settings-tab-4" aria-controls="settings-tabpanel-4" />
+              <Tab value={TAB_ABOUT} label="关于" id="settings-tab-5" aria-controls="settings-tabpanel-5" />
+              {IS_HOST_DEV_PROFILE ? <Tab value={TAB_DEV} label="Dev" id="settings-tab-6" aria-controls="settings-tabpanel-6" /> : null}
+            </Tabs>
+          </Box>
         </Box>
 
         <Box role="tabpanel" hidden={tabIndex !== TAB_GENERAL} id="settings-tabpanel-0" aria-labelledby="settings-tab-0" sx={{ pt: 0.5 }}>

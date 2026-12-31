@@ -344,7 +344,23 @@ async function runVerification(startedAt) {
     if (settingsTabsText.includes('插件管理') || settingsTabsText.includes('WebView')) {
       throw new VerificationError('设置页仍残留已退役的插件管理或 WebView 分类')
     }
-    pass('settings view', 'general panel visible (no plugins/webview tabs)')
+    const tabsLayout = await evaluate(
+      connection,
+      `(() => {
+        const row = document.querySelector('[data-testid="settings-tabs-row"]')?.getBoundingClientRect()
+        const pill = document.querySelector('[data-testid="settings-tabs-pill"]')?.getBoundingClientRect()
+        if (!row || !pill || row.width <= 0 || pill.width <= 0) return null
+        return {
+          rowWidth: row.width,
+          pillWidth: pill.width,
+          centerDiff: Math.abs((pill.left + pill.width / 2) - (row.left + row.width / 2)),
+        }
+      })()`,
+    )
+    if (!tabsLayout || tabsLayout.pillWidth >= tabsLayout.rowWidth - 16 || tabsLayout.centerDiff > 2) {
+      throw new VerificationError(`设置页分类胶囊未按内容自然收束并居中：${JSON.stringify(tabsLayout)}`)
+    }
+    pass('settings view', `general panel visible; pill centered (width=${Math.round(tabsLayout.pillWidth)}/${Math.round(tabsLayout.rowWidth)})`)
 
     await clickByText(connection, '[role="tab"]', '外观')
     await waitForExpression(connection, `(document.body.innerText || '').includes('壁纸背景（主窗口）')`, {
