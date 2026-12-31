@@ -11,6 +11,8 @@ import {
 import { alpha } from '@mui/material/styles'
 import DeleteRoundedIcon from '@mui/icons-material/DeleteRounded'
 import WallpaperViewEditorDialog from '../WallpaperViewEditorDialog'
+import { AppWallpaperLayer } from '../AppHomeShellParts'
+import { buildWallpaperImageUrl } from '../home/wallpaperLayerState'
 import { hostButtonSx } from '../hostUiStyles'
 import type { WallpaperSettings, WallpaperView } from '../../wallpaper'
 import { SettingCardHeader, SettingStatusBadge, settingInsetTraySx } from './settingsUiParts'
@@ -27,6 +29,9 @@ function WallpaperPreviewBox(props: {
   wallpaperView: WallpaperView
 }) {
   const { wallpaper, wallpaperBaseUrl, wallpaperView } = props
+  const previewUrl = wallpaper?.filePath
+    ? buildWallpaperImageUrl(wallpaperBaseUrl, wallpaper.activeId, wallpaper.rev ?? 0)
+    : null
   return (
     <Box
       sx={theme => ({
@@ -37,28 +42,14 @@ function WallpaperPreviewBox(props: {
         bgcolor: alpha(theme.palette.text.primary, 0.045),
       })}
     >
-      {wallpaper?.filePath ? (
+      {previewUrl ? (
         <>
-          <Box
-            component="img"
-            alt=""
-            draggable={false}
-            src={`${wallpaperBaseUrl}?rev=${wallpaper.rev ?? 0}`}
-            aria-hidden
-            sx={{
-              position: 'absolute',
-              inset: 0,
-              width: '100%',
-              height: '100%',
-              objectFit: 'cover',
-              objectPosition: `${wallpaperView.x}% ${wallpaperView.y}%`,
-              transform: `scale(${(wallpaperView.scale || 1) * 1.05})`,
-              transformOrigin: `${wallpaperView.x}% ${wallpaperView.y}%`,
-              opacity: Math.max(0, Math.min(1, wallpaper.opacity || 0)),
-              filter: `blur(${Math.max(0, Math.min(40, wallpaper.blur || 0))}px)`,
-            }}
+          <AppWallpaperLayer
+            wallpaperUrl={previewUrl}
+            wallpaper={wallpaper}
+            wallpaperView={wallpaperView}
           />
-          <Box sx={{ position: 'absolute', bottom: 10, right: 10 }}>
+          <Box sx={{ position: 'absolute', bottom: 10, right: 10, zIndex: 2 }}>
             <Typography
               variant="caption"
               sx={{
@@ -102,7 +93,7 @@ function WallpaperThumbnailGallery(props: {
     <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
       {wallpaper.items.map(it => {
         const active = !!wallpaper.activeId && wallpaper.activeId === it.id
-        const thumbUrl = `${wallpaperBaseUrl}?id=${encodeURIComponent(it.id)}&rev=${it.rev ?? 0}`
+        const thumbUrl = buildWallpaperImageUrl(wallpaperBaseUrl, it.id, it.rev ?? 0)
         return (
           <Box
             key={it.id}
@@ -374,7 +365,7 @@ export default function SettingsAppearanceTab(props: {
         {wallpaper?.filePath ? (
           <WallpaperViewEditorDialog
             open={wallpaperViewOpen}
-            imageUrl={`${wallpaperBaseUrl}?rev=${wallpaper.rev ?? 0}`}
+            imageUrl={buildWallpaperImageUrl(wallpaperBaseUrl, wallpaper.activeId, wallpaper.rev ?? 0)}
             targetAspect={targetAspect}
             initialView={wallpaperView}
             onClose={onCloseWallpaperView}

@@ -97,6 +97,7 @@ async function runVerification(startedAt) {
   let connection = null
   let diagnostics = null
   let customStoreServer = null
+  let wallpaperServer = null
   let keepOnFailure = false
   const report = {
     sessionId: session.id,
@@ -728,6 +729,95 @@ async function runVerification(startedAt) {
     pass('host update badge dismiss', 'dismissed without navigation')
     report.steps.push({ step: 'host-update-badge', status: 'pass', version: '1.11.0' })
 
+    // 壁纸快速切换原子双缓冲实测（零视口跳变防回归）：
+    // 用可控闸门暂停第二张壁纸响应，确定性核验加载解码期间可见层绝不提前套用下一张视角，
+    // 放行解码完成后原子翻转为新图与新视角。
+    const wallpaperPort = session.trackPort(await reserveLoopbackPort())
+    const svgA = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="#3B2F63"/></svg>'
+    const svgB = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="#205C4B"/></svg>'
+    let releaseWpB = null
+    let wpBRequested = false
+    wallpaperServer = http.createServer((req, res) => {
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      res.setHeader('Cache-Control', 'no-store')
+      res.setHeader('Connection', 'close')
+      res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8')
+      const parsed = new URL(req.url || '/', `http://127.0.0.1:${wallpaperPort}`)
+      const id = parsed.searchParams.get('id')
+      if (id === 'wp-b') {
+        wpBRequested = true
+        const sendB = () => {
+          if (res.writableEnded) return
+          res.writeHead(200)
+          res.end(svgB)
+        }
+        if (releaseWpB === 'released') sendB()
+        else releaseWpB = sendB
+        return
+      }
+      res.writeHead(200)
+      res.end(svgA)
+    })
+    await new Promise(resolve => wallpaperServer.listen(wallpaperPort, '127.0.0.1', resolve))
+
+    const wpPreviewUrl = `${baseUrl}?previewWallpaperBase=${encodeURIComponent(`http://127.0.0.1:${wallpaperPort}`)}`
+    await navigate(connection, wpPreviewUrl, { timeoutMs: 30_000 })
+    await waitForExpression(
+      connection,
+      `(() => {
+        const img = document.querySelector('[data-wallpaper-role="presented"]')
+        if (!img || !img.complete || !(img.getAttribute('src') || '').includes('id=wp-a')) return false
+        const cs = window.getComputedStyle(img)
+        return cs.objectPosition === '10% 95%' && cs.opacity === '1'
+      })()`,
+      { timeoutMs: 15_000, description: '壁纸 A 以自身视角 (10% 95%) 加载完成' },
+    )
+
+    await clickByAriaLabel(connection, '下一张壁纸')
+    await waitForCondition(
+      '切换壁纸后收到目标壁纸 wp-b 的网络请求',
+      () => wpBRequested,
+      { timeoutMs: 10_000, intervalMs: 25 },
+    )
+    await waitForExpression(
+      connection,
+      `(() => {
+        const presented = document.querySelector('[data-wallpaper-role="presented"]')
+        const staging = document.querySelector('[data-wallpaper-role="staging"]')
+        if (!presented || !staging) return false
+        const pStyle = window.getComputedStyle(presented)
+        const sStyle = window.getComputedStyle(staging)
+        return (presented.getAttribute('src') || '').includes('id=wp-a')
+          && pStyle.objectPosition === '10% 95%'
+          && pStyle.opacity === '1'
+          && (staging.getAttribute('src') || '').includes('id=wp-b')
+          && sStyle.objectPosition === '85% 5%'
+          && sStyle.opacity === '0'
+      })()`,
+      { timeoutMs: 10_000, description: '壁纸 B 解码期间可见层锁死壁纸 A 原视角不跳变，隐藏层以 B 视角预加载' },
+    )
+    if (typeof releaseWpB === 'function') releaseWpB()
+    else releaseWpB = 'released'
+
+    await waitForExpression(
+      connection,
+      `(() => {
+        const staging = document.querySelector('[data-wallpaper-role="staging"]')
+        const presented = document.querySelector('[data-wallpaper-role="presented"]')
+        if (staging || !presented) return false
+        const pStyle = window.getComputedStyle(presented)
+        return (presented.getAttribute('src') || '').includes('id=wp-b')
+          && pStyle.objectPosition === '85% 5%'
+          && pStyle.opacity === '1'
+      })()`,
+      { timeoutMs: 10_000, description: '壁纸 B 解码完成后原子翻转为 B 图与 B 视角 (85% 5%)' },
+    )
+    wallpaperServer.closeAllConnections?.()
+    await new Promise(resolve => wallpaperServer.close(resolve))
+    wallpaperServer = null
+    pass('wallpaper atomic double-buffer switch', 'zero view jump during decode + atomic flip verified')
+    report.steps.push({ step: 'wallpaper-atomic-switch', status: 'pass' })
+
     report.consoleErrors = diagnostics.consoleErrors.slice()
     report.consoleWarnings = diagnostics.consoleWarnings.slice()
     report.pageErrors = diagnostics.pageErrors.slice()
@@ -777,6 +867,10 @@ async function runVerification(startedAt) {
     diagnostics?.dispose()
     connection?.close()
     if (customStoreServer) await new Promise(resolve => customStoreServer.close(resolve))
+    if (wallpaperServer) {
+      wallpaperServer.closeAllConnections?.()
+      await new Promise(resolve => wallpaperServer.close(resolve))
+    }
     if (browser) await browser.close()
     await session.close({ keepDir: keepOnFailure, verifyPorts: false })
   }
