@@ -3,6 +3,11 @@ import { Box, IconButton, Typography } from '@mui/material'
 import { alpha } from '@mui/material/styles'
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded'
 import { hostButtonSx } from './hostUiStyles'
+import {
+  handleTitlebarMouseDown,
+  TITLEBAR_DRAG_SURFACE_ATTR,
+  TITLEBAR_NO_DRAG_ATTR,
+} from '../host/titlebarWindowGesture'
 
 type HostPageHeaderProps = {
   title: string
@@ -15,7 +20,8 @@ type HostPageHeaderProps = {
 export default function HostPageHeader({ title, onBack, translucent, leftSlot, action }: HostPageHeaderProps) {
   return (
     <Box
-      data-tauri-drag-region="true"
+      {...{ [TITLEBAR_DRAG_SURFACE_ATTR]: 'true' }}
+      onMouseDown={handleTitlebarMouseDown}
       sx={theme => ({
         height: 44,
         flexShrink: 0,
@@ -23,30 +29,31 @@ export default function HostPageHeader({ title, onBack, translucent, leftSlot, a
         gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
         alignItems: 'center',
         gap: 1,
-        px: 0.75,
+        px: 0,
         bgcolor: translucent ? alpha(theme.palette.background.paper, 0.62) : theme.palette.background.paper,
         backdropFilter: translucent ? 'blur(12px)' : undefined,
         boxShadow: translucent ? `0 10px 28px ${alpha(theme.palette.common.black, 0.06)}` : 'none',
-        WebkitAppRegion: 'drag',
+        userSelect: 'none',
       })}
     >
       <Box
-        data-tauri-drag-region="false"
+        {...{ [TITLEBAR_NO_DRAG_ATTR]: 'true' }}
         sx={{
           justifySelf: 'start',
+          height: '100%',
+          pl: 0.75,
+          pr: 0.5,
           display: 'flex',
           alignItems: 'center',
           gap: 0.75,
           minWidth: 0,
-          WebkitAppRegion: 'no-drag',
         }}
       >
         <IconButton
           aria-label="返回"
           size="small"
           onClick={onBack}
-          data-tauri-drag-region="false"
-          sx={{ ...hostButtonSx, WebkitAppRegion: 'no-drag', flexShrink: 0 }}
+          sx={{ ...hostButtonSx, flexShrink: 0 }}
         >
           <ArrowBackRoundedIcon fontSize="small" />
         </IconButton>
@@ -62,14 +69,15 @@ export default function HostPageHeader({ title, onBack, translucent, leftSlot, a
       </Typography>
 
       <Box
-        data-tauri-drag-region="false"
+        {...{ [TITLEBAR_NO_DRAG_ATTR]: 'true' }}
         sx={{
           justifySelf: 'end',
-          width: 32,
-          height: 32,
+          height: '100%',
+          pl: 0.5,
+          pr: 0.75,
+          minWidth: 44,
           display: 'grid',
           placeItems: 'center',
-          WebkitAppRegion: 'no-drag',
         }}
       >
         {action}

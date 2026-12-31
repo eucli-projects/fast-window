@@ -797,7 +797,7 @@ async function runVerification(startedAt) {
       { timeoutMs: 10_000, description: '壁纸 B 解码期间可见层锁死壁纸 A 原视角不跳变，隐藏层以 B 视角预加载' },
     )
     if (typeof releaseWpB === 'function') releaseWpB()
-    else releaseWpB = 'released'
+    releaseWpB = 'released'
 
     await waitForExpression(
       connection,
@@ -812,11 +812,112 @@ async function runVerification(startedAt) {
       })()`,
       { timeoutMs: 10_000, description: '壁纸 B 解码完成后原子翻转为 B 图与 B 视角 (85% 5%)' },
     )
+    pass('wallpaper atomic double-buffer switch', 'zero view jump during decode + atomic flip verified')
+    report.steps.push({ step: 'wallpaper-atomic-switch', status: 'pass' })
+
+    // 顶部栏快速连点按钮防误触发最大化实测（真实 CDP 鼠标点击）：
+    // 1. 连点会短暂禁用的「下一张壁纸」与贴顶边沿绝不触发最大化/拖拽；
+    // 2. 连点会立刻卸载切换顶栏的「应用商店」与「返回」绝不触发最大化/拖拽；
+    // 3. 空白标题栏正中正常单击拖拽与连续双击最大化保持可用。
+    const dispatchMouseClick = async (x, y, clickCount) => {
+      await connection.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none', buttons: 0 })
+      await connection.send('Input.dispatchMouseEvent', {
+        type: 'mousePressed',
+        x,
+        y,
+        button: 'left',
+        buttons: 1,
+        clickCount,
+      })
+      await connection.send('Input.dispatchMouseEvent', {
+        type: 'mouseReleased',
+        x,
+        y,
+        button: 'left',
+        buttons: 0,
+        clickCount,
+      })
+    }
+    const readWindowMetrics = async () => evaluate(
+      connection,
+      `(() => {
+        const m = window.__FW_BROWSER_DIRECT_WINDOW_METRICS__ || { startDraggingCount: 0, toggleMaximizeCount: 0 }
+        return { startDraggingCount: Number(m.startDraggingCount || 0), toggleMaximizeCount: Number(m.toggleMaximizeCount || 0) }
+      })()`,
+    )
+    const rectCenterOf = async (selector) => evaluate(
+      connection,
+      `(() => {
+        const el = document.querySelector(${JSON.stringify(selector)})
+        if (!el) return null
+        const r = el.getBoundingClientRect()
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2, top: r.top, left: r.left, width: r.width, height: r.height }
+      })()`,
+    )
+
+    await evaluate(
+      connection,
+      `window.__FW_BROWSER_DIRECT_WINDOW_METRICS__ = { startDraggingCount: 0, toggleMaximizeCount: 0 }`,
+    )
+
+    const nextWpRect = await rectCenterOf('[aria-label="下一张壁纸"]')
+    if (!nextWpRect) throw new VerificationError('未找到顶部栏「下一张壁纸」按钮')
+    await dispatchMouseClick(nextWpRect.x, nextWpRect.y, 1)
+    await dispatchMouseClick(nextWpRect.x, nextWpRect.y, 2)
+    await dispatchMouseClick(nextWpRect.x, 2, 1)
+    await dispatchMouseClick(nextWpRect.x, 2, 2)
+    const afterRapidWallpaper = await readWindowMetrics()
+    if (afterRapidWallpaper.toggleMaximizeCount !== 0 || afterRapidWallpaper.startDraggingCount !== 0) {
+      throw new VerificationError(`连点壁纸按钮误触发窗口手势：${JSON.stringify(afterRapidWallpaper)}`)
+    }
+
+    const storeBtnRect = await rectCenterOf('[data-testid="titlebar-store-btn"]')
+    if (!storeBtnRect) throw new VerificationError('未找到顶部栏「应用商店」按钮')
+    await dispatchMouseClick(storeBtnRect.x, storeBtnRect.y, 1)
+    await waitForExpression(
+      connection,
+      `!!document.querySelector('[data-testid="store-source-switcher"]')`,
+      { timeoutMs: 10_000, description: '首击应用商店按钮切入商店页' },
+    )
+    // 同坐标紧接着发送第二次点击（此时原按钮已卸载，落在新页 HostPageHeader 空白处）
+    await dispatchMouseClick(storeBtnRect.x, storeBtnRect.y, 2)
+    const afterRapidStore = await readWindowMetrics()
+    if (afterRapidStore.toggleMaximizeCount !== 0 || afterRapidStore.startDraggingCount !== 0) {
+      throw new VerificationError(`连点「应用商店」切页后误触发窗口手势：${JSON.stringify(afterRapidStore)}`)
+    }
+
+    const backBtnRect = await rectCenterOf('[aria-label="返回"]')
+    if (!backBtnRect) throw new VerificationError('未找到商店页顶部栏「返回」按钮')
+    await dispatchMouseClick(backBtnRect.x, backBtnRect.y, 1)
+    await waitForExpression(
+      connection,
+      `!!document.querySelector('input[aria-label=${JSON.stringify(SEARCH_LABEL)}]')`,
+      { timeoutMs: 10_000, description: '首击返回按钮切回主页' },
+    )
+    // 同坐标紧接着发送第二次点击（此时返回按钮已卸载，落在主页 TitleBar 左上空白处）
+    await dispatchMouseClick(backBtnRect.x, backBtnRect.y, 2)
+    const afterRapidBack = await readWindowMetrics()
+    if (afterRapidBack.toggleMaximizeCount !== 0 || afterRapidBack.startDraggingCount !== 0) {
+      throw new VerificationError(`连点「返回」切回主页后误触发窗口手势：${JSON.stringify(afterRapidBack)}`)
+    }
+
+    const blankTitlebarRect = await rectCenterOf('[data-titlebar-drag-surface="true"]')
+    if (!blankTitlebarRect) throw new VerificationError('未找到顶部栏拖拽面')
+    await dispatchMouseClick(blankTitlebarRect.x, blankTitlebarRect.y, 1)
+    const afterBlankSingle = await readWindowMetrics()
+    if (afterBlankSingle.startDraggingCount !== 1 || afterBlankSingle.toggleMaximizeCount !== 0) {
+      throw new VerificationError(`空白标题栏单击未正常触发拖拽：${JSON.stringify(afterBlankSingle)}`)
+    }
+    await dispatchMouseClick(blankTitlebarRect.x, blankTitlebarRect.y, 2)
+    const afterBlankDouble = await readWindowMetrics()
+    if (afterBlankDouble.toggleMaximizeCount !== 1) {
+      throw new VerificationError(`空白标题栏真实双击未触发最大化：${JSON.stringify(afterBlankDouble)}`)
+    }
+    pass('titlebar rapid-click maximize guard', 'rapid button clicks blocked; blank drag & double-click intact')
+    report.steps.push({ step: 'titlebar-rapid-click-guard', status: 'pass' })
     wallpaperServer.closeAllConnections?.()
     await new Promise(resolve => wallpaperServer.close(resolve))
     wallpaperServer = null
-    pass('wallpaper atomic double-buffer switch', 'zero view jump during decode + atomic flip verified')
-    report.steps.push({ step: 'wallpaper-atomic-switch', status: 'pass' })
 
     report.consoleErrors = diagnostics.consoleErrors.slice()
     report.consoleWarnings = diagnostics.consoleWarnings.slice()
