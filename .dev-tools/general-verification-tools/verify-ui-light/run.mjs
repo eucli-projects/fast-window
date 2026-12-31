@@ -381,6 +381,165 @@ async function runVerification(startedAt) {
       description: '从商店返回主页',
     })
 
+    // 应用商店视觉改版 + 历史版本选择 + 右侧挤压详情侧栏闭环验证：
+    const storePreviewUrl = `${baseUrl}?previewStoreDemo=1`
+    await navigate(connection, storePreviewUrl, { timeoutMs: 30_000 })
+    await waitForExpression(connection, `!!document.querySelector('input[aria-label=${JSON.stringify(SEARCH_LABEL)}]')`, {
+      timeoutMs: 15_000,
+      description: '商店预览态主页就绪',
+    })
+    await clickByAriaLabel(connection, '应用商店')
+    await waitForExpression(
+      connection,
+      `!!document.querySelector('[data-testid="store-app-card-agent-deck"]')
+        && !!document.querySelector('[data-testid="store-app-card-eucli-box"]')`,
+      { timeoutMs: 15_000, description: '商店卡片列表加载完成' },
+    )
+    const widthBeforeDrawer = await evaluate(
+      connection,
+      `document.querySelector('[data-testid="store-list-pane"]')?.getBoundingClientRect().width ?? 0`,
+    )
+    await evaluate(
+      connection,
+      `document.querySelector('[data-testid="store-app-card-agent-deck"]')?.click()`,
+    )
+    await waitForExpression(
+      connection,
+      `(() => {
+        const drawer = document.querySelector('[data-testid="store-detail-drawer"]')?.getBoundingClientRect()
+        const pane = document.querySelector('[data-testid="store-list-pane"]')?.getBoundingClientRect()
+        return !!drawer && drawer.width >= 320 && !!pane && pane.width <= ${widthBeforeDrawer} - 280
+      })()`,
+      { timeoutMs: 10_000, description: '点击卡片右侧详情侧栏滑出并真实挤压左侧列表宽度' },
+    )
+    const drawerText = await evaluate(
+      connection,
+      `document.querySelector('[data-testid="store-detail-drawer"]')?.innerText || ''`,
+    )
+    if (!drawerText.includes('应用介绍') || !drawerText.includes('版本历史与更新日志') || !drawerText.includes('新增多会话时间线总览')) {
+      throw new VerificationError(`商店详情侧栏缺少介绍或历史更新日志：${drawerText.slice(0, 300)}`)
+    }
+    pass('store split detail drawer', `squeezed left pane from ${Math.round(widthBeforeDrawer)}px`)
+
+    // 验证全局无轨悬停自定义滚动条：
+    // 1. 原生滚动条从根上隐藏（scrollbarWidth === 'none'）；
+    // 2. 鼠标悬停在右侧详情块时显示属于该块的自绘滑块，悬停左侧列表时切换至左侧块；
+    // 3. 鼠标移出至非滚动区域后平滑淡出并自动卸载。
+    const nativeHidden = await evaluate(
+      connection,
+      `(() => {
+        const list = document.querySelector('[data-testid="store-list-pane"]')
+        const detail = document.querySelector('[data-testid="store-detail-scroll"]')
+        return !!list && !!detail
+          && window.getComputedStyle(list).scrollbarWidth === 'none'
+          && window.getComputedStyle(detail).scrollbarWidth === 'none'
+      })()`,
+    )
+    if (!nativeHidden) {
+      throw new VerificationError('原生滚动条未被全局隐藏（scrollbar-width 应为 none）')
+    }
+
+    const detailPoint = await evaluate(
+      connection,
+      `(() => {
+        const r = document.querySelector('[data-testid="store-detail-scroll"]')?.getBoundingClientRect()
+        return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null
+      })()`,
+    )
+    await connection.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: detailPoint.x,
+      y: detailPoint.y,
+    })
+    await waitForExpression(
+      connection,
+      `(() => {
+        const detail = document.querySelector('[data-testid="store-detail-scroll"]')
+        const vp = document.querySelector('[data-overlay-scrollbar-viewport="true"]')
+        const thumb = vp?.querySelector('[data-scrollbar-thumb="y"]')
+        if (!detail || !vp || !thumb || vp.getAttribute('data-scrollbar-state') !== 'pinned') return false
+        const dr = detail.getBoundingClientRect()
+        const vr = vp.getBoundingClientRect()
+        return vr.left >= dr.left - 2 && vr.right <= dr.right + 2
+      })()`,
+      { timeoutMs: 10_000, description: '鼠标移入右侧详情滚动块后显示该块专属悬浮滑块' },
+    )
+
+    const listPoint = await evaluate(
+      connection,
+      `(() => {
+        const el = document.querySelector('[data-testid="store-list-pane"]')
+        if (!el || el.scrollHeight <= el.clientHeight + 1) return null
+        const r = el.getBoundingClientRect()
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+      })()`,
+    )
+    if (listPoint) {
+      await connection.send('Input.dispatchMouseEvent', {
+        type: 'mouseMoved',
+        x: listPoint.x,
+        y: listPoint.y,
+      })
+      await waitForExpression(
+        connection,
+        `(() => {
+          const list = document.querySelector('[data-testid="store-list-pane"]')
+          const vp = document.querySelector('[data-overlay-scrollbar-viewport="true"]')
+          if (!list || !vp || vp.getAttribute('data-scrollbar-state') !== 'pinned') return false
+          const lr = list.getBoundingClientRect()
+          const vr = vp.getBoundingClientRect()
+          return vr.left >= lr.left - 2 && vr.right <= lr.right + 2
+        })()`,
+        { timeoutMs: 10_000, description: '鼠标移入左侧列表滚动块后滑块切换至左侧块' },
+      )
+    }
+
+    await connection.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 8, y: 8 })
+    await waitForExpression(
+      connection,
+      `!document.querySelector('[data-overlay-scrollbar-viewport="true"]')`,
+      { timeoutMs: 10_000, description: '鼠标离开可滚动块后自定义悬浮滚动条平滑淡出卸载' },
+    )
+    pass('global overlay scrollbar', 'native hidden + hover reveal per block + leave fade-out verified')
+    report.steps.push({ step: 'global-overlay-scrollbar', status: 'pass' })
+
+    await evaluate(
+      connection,
+      `document.querySelector('[data-testid="store-app-card-agent-deck"] [data-testid="store-card-history-btn"]')?.click()`,
+    )
+    await waitForExpression(
+      connection,
+      `!!document.querySelector('[data-testid="store-version-option-0.1.4"]')`,
+      { timeoutMs: 10_000, description: '点击右侧历史版本按钮展开版本选择器' },
+    )
+    await evaluate(
+      connection,
+      `document.querySelector('[data-testid="store-version-option-0.1.4"]')?.click()`,
+    )
+    await waitForExpression(
+      connection,
+      `(() => {
+        const dlg = document.querySelector('[data-testid="store-confirm-dialog"]')
+        return !!dlg && (dlg.innerText || '').includes('切换到历史版本') && (dlg.innerText || '').includes('v0.1.7 → v0.1.4')
+      })()`,
+      { timeoutMs: 10_000, description: '选择历史版本弹出回退确认弹窗' },
+    )
+    await clickByAriaLabel(connection, '关闭确认弹窗')
+    await waitForExpression(
+      connection,
+      `!document.querySelector('[data-testid="store-confirm-dialog"]')`,
+      { timeoutMs: 10_000, description: '关闭历史版本确认弹窗' },
+    )
+    await clickByAriaLabel(connection, '关闭详情侧栏')
+    await waitForExpression(
+      connection,
+      `!document.querySelector('[data-testid="store-detail-drawer"]')
+        && (document.querySelector('[data-testid="store-list-pane"]')?.getBoundingClientRect().width ?? 0) >= ${widthBeforeDrawer} - 4`,
+      { timeoutMs: 10_000, description: '关闭右侧侧栏后左侧列表平滑恢复原始宽度' },
+    )
+    pass('store history version picker', 'menu + rollback confirm + drawer close verified')
+    report.steps.push({ step: 'store-redesign-and-history', status: 'pass' })
+
     // 宿主定期更新徽章 + 应用更新转圈动效预览链路：
     const previewUrl = `${baseUrl}?previewHostUpdate=1.11.0&previewAppUpdating=browser-direct-demo`
     await navigate(connection, previewUrl, { timeoutMs: 30_000 })

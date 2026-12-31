@@ -5,6 +5,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import App from './App'
 import DevConsoleRoot from './devConsole/DevConsoleRoot'
 import { DEV_CONSOLE_WINDOW_LABEL } from './devConsole/devConsoleApi'
+import { installOverlayScrollbar, OverlayScrollbarViewport } from './scrollbar'
 import './styles.css'
 import { appTheme } from './theme'
 
@@ -18,13 +19,19 @@ function isDevConsoleWindow(): boolean {
   }
 }
 
+installOverlayScrollbar()
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     {isDevConsoleWindow() ? (
-      <DevConsoleRoot />
+      <>
+        <DevConsoleRoot />
+        <OverlayScrollbarViewport />
+      </>
     ) : (
       <ThemeProvider theme={appTheme}>
         <App />
+        <OverlayScrollbarViewport />
       </ThemeProvider>
     )}
   </React.StrictMode>,

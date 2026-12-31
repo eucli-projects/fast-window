@@ -1,5 +1,31 @@
+:root {
+  --fw-scrollbar-thumb: #6750A4;
+}
+
 * {
   box-sizing: border-box;
+}
+
+*,
+*::before,
+*::after {
+  scrollbar-width: none;
+}
+
+*::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+[data-scrollbar="native"] {
+  scrollbar-width: auto;
+}
+
+[data-scrollbar="native"]::-webkit-scrollbar {
+  width: auto;
+  height: auto;
+  display: block;
 }
 
 html,
@@ -14,4 +40,126 @@ body {
   margin: 0;
   user-select: none;
   background: transparent;
+}
+
+/* 全局无轨悬停自绘滚动条（与 v5 模板应用一致，高于 MUI Popover/Dialog 层级） */
+
+@keyframes fw-scrollbar-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes fw-scrollbar-leave-a {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes fw-scrollbar-leave-b {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes fw-scrollbar-fade-a {
+  0%,
+  72% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes fw-scrollbar-fade-b {
+  0%,
+  72% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.fw-scrollbar-viewport,
+.fw-scrollbar-viewport * {
+  box-sizing: border-box;
+}
+
+.fw-scrollbar-viewport {
+  position: fixed;
+  z-index: 1450;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.fw-scrollbar-pinned {
+  animation: fw-scrollbar-enter 140ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.fw-scrollbar-dragging {
+  opacity: 1;
+}
+
+.fw-scrollbar-leave-a {
+  animation: fw-scrollbar-leave-a 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.fw-scrollbar-leave-b {
+  animation: fw-scrollbar-leave-b 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.fw-scrollbar-fade-a {
+  animation: fw-scrollbar-fade-a 1200ms ease forwards;
+}
+
+.fw-scrollbar-fade-b {
+  animation: fw-scrollbar-fade-b 1200ms ease forwards;
+}
+
+.fw-scrollbar-thumb {
+  position: absolute;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fw-scrollbar-thumb);
+  opacity: 0.46;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: opacity 140ms ease;
+}
+
+.fw-scrollbar-thumb::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+
+.fw-scrollbar-thumb:hover {
+  opacity: 0.78;
+}
+
+.fw-scrollbar-thumb.is-dragging,
+.fw-scrollbar-thumb:active {
+  opacity: 0.96;
+  cursor: grabbing;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fw-scrollbar-pinned {
+    animation: none;
+    opacity: 1;
+  }
 }
