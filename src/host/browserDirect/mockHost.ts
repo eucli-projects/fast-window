@@ -13,6 +13,10 @@ import {
   parseBrowserDirectPreviewHostUpdate,
   readCurrentBrowserDirectPreviewHostUpdate,
 } from './previewHostUpdate'
+import {
+  isBrowserDirectStoreDemoEnabled,
+  previewStoreDemoAppState,
+} from './previewStoreDemo'
 
 type InvokeArgs = Record<string, unknown> | undefined
 type InvokeHandler = (args: InvokeArgs) => Promise<unknown>
@@ -147,10 +151,11 @@ function configureHostUpdateSchedule(args: InvokeArgs): Promise<unknown> {
 function storeAppStates(args: InvokeArgs): Promise<unknown> {
   const storeIds = args?.storeIds
   if (!Array.isArray(storeIds)) return value([])
+  const demo = isBrowserDirectStoreDemoEnabled()
   return value(
     storeIds
       .filter((id): id is string => typeof id === 'string' && id.trim() !== '')
-      .map(id => ({ id, state: 'notInstalled' })),
+      .map(id => (demo ? previewStoreDemoAppState(id) : { id, state: 'notInstalled' })),
   )
 }
 
@@ -177,6 +182,7 @@ const DEFAULT_CLI_CONTROL = {
 const HANDLERS: Record<string, InvokeHandler> = {
   get_data_dir: () => value('/browser-direct/data'),
   get_apps_dir: () => value('/browser-direct/apps'),
+  pick_app_install_dir: () => value('/browser-direct/apps'),
   storage_get: readStorageValue,
   storage_set: writeStorageValue,
   storage_remove: removeStorageValue,

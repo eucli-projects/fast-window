@@ -227,9 +227,3 @@ export const hostSoftChipSx = {
   color: 'text.secondary',
   fontWeight: 500,
 } as const
-
-export const hostHiddenScrollbarSx = {
-  scrollbarWidth: 'none',
-  msOverflowStyle: 'none',
-  '&::-webkit-scrollbar': { display: 'none', width: 0, height: 0 },
-} as const

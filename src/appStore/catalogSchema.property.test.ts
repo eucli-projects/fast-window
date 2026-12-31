@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { parseSemverStrict } from './semver'
+import { cmpSemver, parseSemverStrict } from './semver'
 import { parseStoreCatalog } from './catalogSchema'
 import type { StoreCatalog } from './catalogTypes'
 
@@ -83,6 +83,22 @@ function expectValidCatalog(catalog: StoreCatalog): void {
     else expect(app.icon.dataUrl.startsWith('data:image/')).toBe(true)
     const commandIds = (app.commands ?? []).map(command => command.id)
     expect(new Set(commandIds).size).toBe(commandIds.length)
+    expect(app.versions.length).toBeGreaterThanOrEqual(1)
+    const versionSet = new Set<string>()
+    for (let vIndex = 0; vIndex < app.versions.length; vIndex += 1) {
+      const entry = app.versions[vIndex]
+      const parsed = parseSemverStrict(entry.version)
+      expect(parsed).not.toBeNull()
+      expect(versionSet.has(entry.version)).toBe(false)
+      versionSet.add(entry.version)
+      expect(entry.platforms.windows.downloadUrl).toMatch(/^https:\/\//i)
+      expect(entry.platforms.windows.sha256).toMatch(SHA256_RE)
+      if (vIndex > 0) {
+        const prev = parseSemverStrict(app.versions[vIndex - 1].version)!
+        expect(cmpSemver(prev, parsed!)).toBeGreaterThan(0)
+      }
+    }
+    expect(versionSet.has(app.version)).toBe(true)
     if (index > 0) expect(catalog.apps[index - 1].name.localeCompare(app.name)).toBeLessThanOrEqual(0)
   }
 }
@@ -304,6 +320,157 @@ describe('catalogSchema 属性', () => {
           sizeBytes: 12_345_678,
         },
       },
+      versions: [
+        {
+          version: '1.11.0',
+          tag: 'vhost-1.11.0',
+          publishedAt: '2026-12-24T09:00:00Z',
+          platforms: {
+            windows: {
+              installerType: 'msi',
+              downloadUrl: 'https://github.com/eucli-projects/fast-window/releases/download/vhost-1.11.0/fast-window-1.11.0-windows-x64.msi',
+              sha256: latestSha,
+              sizeBytes: 12_345_678,
+            },
+          },
+        },
+        {
+          version: '1.10.0',
+          tag: 'vhost-1.10.0',
+          publishedAt: '2026-12-20T09:00:00Z',
+          platforms: {
+            windows: {
+              installerType: 'msi',
+              downloadUrl: 'https://github.com/eucli-projects/fast-window/releases/download/vhost-1.10.0/fast-window-1.10.0-windows-x64.msi',
+              sha256: olderSha,
+              sizeBytes: 12_000_000,
+            },
+          },
+        },
+      ],
     })
+  })
+
+  it('解析应用 versions 历史列表按 SemVer 降序排列，并兼容 updatedAt/releaseNotes/introduction/homepageUrl 字段', () => {
+    const sha1 = '1'.repeat(64)
+    const sha2 = '2'.repeat(64)
+    const catalog = parseStoreCatalog({
+      catalogVersion: 2,
+      apps: [
+        {
+          type: 'desktop-app',
+          id: 'agent-deck',
+          name: 'Agent Deck',
+          description: '一句话简介',
+          introduction: '第一段详细介绍。\r\n第二段详细介绍。',
+          homepageUrl: 'https://github.com/eucli-projects/agent-deck',
+          version: '0.1.7',
+          icon: { type: 'url', url: 'https://example.test/icon.png' },
+          platforms: {
+            windows: {
+              downloadUrl: 'https://example.test/agent-deck-0.1.7.zip',
+              sha256: sha2,
+              sizeBytes: 7_610_433,
+            },
+          },
+          versions: [
+            {
+              version: '0.1.0',
+              tag: 'vagent-deck-0.1.0',
+              updatedAt: '2026-12-29T15:15:55.827Z',
+              releaseNotes: '- 首个版本发布\r\n- 支持任务列表',
+              platforms: {
+                windows: {
+                  downloadUrl: 'https://example.test/agent-deck-0.1.0.zip',
+                  sha256: sha1,
+                  sizeBytes: 7_602_529,
+                },
+              },
+            },
+            {
+              version: '0.1.7',
+              tag: 'vagent-deck-0.1.7',
+              publishedAt: '2026-12-31T08:00:00Z',
+              releaseUrl: 'https://github.com/eucli-projects/agent-deck/releases/tag/vagent-deck-0.1.7',
+              changelog: '- 新增商店历史版本支持',
+              platforms: {
+                windows: {
+                  downloadUrl: 'https://example.test/agent-deck-0.1.7.zip',
+                  sha256: sha2,
+                  sizeBytes: 7_610_433,
+                },
+              },
+            },
+          ],
+        },
+      ],
+    })
+
+    expectValidCatalog(catalog)
+    const app = catalog.apps[0]
+    expect(app.summary).toBe('第一段详细介绍。\n第二段详细介绍。')
+    expect(app.homepageUrl).toBe('https://github.com/eucli-projects/agent-deck')
+    expect(app.versions.map(v => v.version)).toEqual(['0.1.7', '0.1.0'])
+    expect(app.versions[0]).toMatchObject({
+      version: '0.1.7',
+      tag: 'vagent-deck-0.1.7',
+      publishedAt: '2026-12-31T08:00:00Z',
+      releaseUrl: 'https://github.com/eucli-projects/agent-deck/releases/tag/vagent-deck-0.1.7',
+      changelog: '- 新增商店历史版本支持',
+    })
+    expect(app.versions[1]).toMatchObject({
+      version: '0.1.0',
+      tag: 'vagent-deck-0.1.0',
+      publishedAt: '2026-12-29T15:15:55.827Z',
+      changelog: '- 首个版本发布\n- 支持任务列表',
+    })
+  })
+
+  it('缺少 versions 字段时自动用顶层最新版本补齐单元素数组，并拒绝重复版本或非 https 链接', () => {
+    const sha = 'a'.repeat(64)
+    const baseApp = {
+      type: 'desktop-app',
+      id: 'demo-app',
+      name: 'Demo',
+      description: 'Demo app',
+      version: '1.0.0',
+      icon: { type: 'url', url: 'https://example.test/icon.png' },
+      platforms: {
+        windows: {
+          downloadUrl: 'https://example.test/demo-1.0.0.zip',
+          sha256: sha,
+        },
+      },
+    }
+
+    const legacy = parseStoreCatalog({ catalogVersion: 2, apps: [baseApp] })
+    expect(legacy.apps[0].versions).toEqual([
+      {
+        version: '1.0.0',
+        platforms: baseApp.platforms,
+      },
+    ])
+
+    expect(() =>
+      parseStoreCatalog({
+        catalogVersion: 2,
+        apps: [{ ...baseApp, homepageUrl: 'http://insecure.example.test' }],
+      }),
+    ).toThrow()
+
+    expect(() =>
+      parseStoreCatalog({
+        catalogVersion: 2,
+        apps: [
+          {
+            ...baseApp,
+            versions: [
+              { version: '1.0.0', platforms: baseApp.platforms },
+              { version: '1.0.0', platforms: baseApp.platforms },
+            ],
+          },
+        ],
+      }),
+    ).toThrow()
   })
 })

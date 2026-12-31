@@ -29,7 +29,7 @@ import { loadAppServiceInfo } from './appServiceInfo'
 import { hostToast } from '../host/hostPrimitives'
 import { buildShortcutFromEvent, pauseShortcutRecordingGuards, resumeShortcutRecordingGuards } from '../shortcuts'
 import { readIconImageDataUrl, type IconImageSource } from '../iconImageInput'
-import { hostButtonSx, hostDangerButtonSx, hostHiddenScrollbarSx, hostSoftChipSx, hostSurfaceSx } from '../components/hostUiStyles'
+import { hostButtonSx, hostDangerButtonSx, hostSoftChipSx, hostSurfaceSx } from '../components/hostUiStyles'
 import { useHostAppearance } from '../components/hostAppearance'
 
 interface AppRegistrationPanelProps {
@@ -451,7 +451,7 @@ export default function AppRegistrationPanel({
           <Typography variant="caption" color="text.secondary" sx={{ px: 0.5, mb: 0.75, display: 'block' }}>
             应用列表
           </Typography>
-          <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', ...hostHiddenScrollbarSx }}>
+          <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden' }}>
             {apps.length === 0 ? (
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', px: 0.5, py: 1 }}>
                 暂无注册应用
@@ -517,7 +517,7 @@ export default function AppRegistrationPanel({
                   </>
                 ) : null}
               </Box>
-              <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', pr: 0.5, pb: 1, ...hostHiddenScrollbarSx }}>
+              <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', pr: 0.5, pb: 1 }}>
                 <AppRegistrationEditor
                   draft={draft}
                   saving={saving}
