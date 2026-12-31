@@ -1,4 +1,4 @@
-import { Box, IconButton, Typography } from '@mui/material'
+import { Box, ButtonBase, IconButton, Typography } from '@mui/material'
 import { alpha } from '@mui/material/styles'
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded'
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded'
@@ -93,14 +93,58 @@ export default function TitleBar(props: TitleBarProps) {
               </IconButton>
             </>
           ) : null}
+          {onStore ? (
+            <ButtonBase
+              type="button"
+              aria-label="应用商店"
+              data-testid="titlebar-store-btn"
+              onClick={onStore}
+              sx={theme => ({
+                height: 28,
+                px: 1.125,
+                mx: 0.25,
+                borderRadius: '8px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 0.625,
+                color: theme.palette.primary.main,
+                bgcolor: translucent
+                  ? alpha(theme.palette.background.paper, 0.78)
+                  : alpha(theme.palette.primary.main, 0.1),
+                transition:
+                  'background-color 150ms cubic-bezier(0.22, 1, 0.36, 1), transform 120ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 150ms ease',
+                '&:hover': {
+                  bgcolor: translucent
+                    ? alpha(theme.palette.background.paper, 0.94)
+                    : alpha(theme.palette.primary.main, 0.17),
+                },
+                '&:active': {
+                  transform: 'scale(0.97)',
+                },
+                '&:focus-visible': {
+                  boxShadow: `0 0 0 2px ${alpha(theme.palette.primary.main, 0.38)}`,
+                },
+              })}
+            >
+              <StorefrontRoundedIcon sx={{ fontSize: 15, flexShrink: 0 }} />
+              <Typography
+                component="span"
+                sx={{
+                  fontSize: '0.76rem',
+                  fontWeight: 650,
+                  lineHeight: 1,
+                  letterSpacing: '0.01em',
+                  whiteSpace: 'nowrap',
+                  color: 'inherit',
+                }}
+              >
+                应用商店
+              </Typography>
+            </ButtonBase>
+          ) : null}
           {onRefresh ? (
             <IconButton aria-label="刷新" size="small" onClick={onRefresh} disabled={refreshDisabled}>
               <RefreshRoundedIcon fontSize="small" />
-            </IconButton>
-          ) : null}
-          {onStore ? (
-            <IconButton aria-label="应用商店" size="small" onClick={onStore}>
-              <StorefrontRoundedIcon fontSize="small" />
             </IconButton>
           ) : null}
           {onAppBackground ? (

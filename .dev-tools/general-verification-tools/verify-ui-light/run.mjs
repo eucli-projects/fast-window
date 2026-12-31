@@ -369,6 +369,18 @@ async function runVerification(startedAt) {
       description: '返回主页',
     })
 
+    const storeBtnBox = await evaluate(
+      connection,
+      `(() => {
+        const el = document.querySelector('[data-testid="titlebar-store-btn"]')
+        if (!el) return null
+        const r = el.getBoundingClientRect()
+        return { width: r.width, height: r.height, text: (el.innerText || '').trim() }
+      })()`,
+    )
+    if (!storeBtnBox || storeBtnBox.text !== '应用商店' || storeBtnBox.width <= storeBtnBox.height * 2) {
+      throw new VerificationError(`顶部栏应用商店按钮未按图文横版圆角矩形渲染：${JSON.stringify(storeBtnBox)}`)
+    }
     await clickByAriaLabel(connection, '应用商店')
     await waitForExpression(connection, `(document.body.innerText || '').includes('应用商店')`, {
       timeoutMs: 10_000,
