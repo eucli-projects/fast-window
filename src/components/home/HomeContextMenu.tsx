@@ -1,42 +1,26 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { ListItemText, Menu, MenuItem } from '@mui/material'
 import KeyboardArrowRightRoundedIcon from '@mui/icons-material/KeyboardArrowRightRounded'
-import type { Plugin } from './constants'
-
-const HOST_CONTEXT_MENU_PAPER_ATTR = 'data-host-context-menu-paper'
 
 function suppressNativeContextMenu(event: React.MouseEvent) {
   event.preventDefault()
   event.stopPropagation()
 }
 
-const HOST_CONTEXT_MENU_SLOT_PROPS = {
+const ROOT_MENU_SLOT_PROPS = {
+  paper: {
+    onContextMenu: suppressNativeContextMenu,
+  },
+}
+
+const SUB_MENU_SLOT_PROPS = {
   root: {
     sx: { pointerEvents: 'none' },
   },
   paper: {
-    [HOST_CONTEXT_MENU_PAPER_ATTR]: 'true',
     onContextMenu: suppressNativeContextMenu,
     sx: { pointerEvents: 'auto' },
   },
-}
-
-function useCloseOnOutsidePrimaryPointer(open: boolean, onClose: () => void) {
-  useEffect(() => {
-    if (!open) return undefined
-
-    const closeOnOutsidePrimaryPointer = (event: PointerEvent) => {
-      if (event.button !== 0) return
-      const target = event.target
-      if (target instanceof Element && target.closest(`[${HOST_CONTEXT_MENU_PAPER_ATTR}="true"]`)) return
-      event.preventDefault()
-      event.stopPropagation()
-      onClose()
-    }
-
-    document.addEventListener('pointerdown', closeOnOutsidePrimaryPointer, { capture: true })
-    return () => document.removeEventListener('pointerdown', closeOnOutsidePrimaryPointer, { capture: true })
-  }, [onClose, open])
 }
 
 export type ContextMenuAction = {
@@ -55,25 +39,33 @@ type SubMenuState = {
   anchorEl: HTMLElement
 } | null
 
-interface PluginContextMenuProps {
-  plugin: Plugin | null
+interface HomeContextMenuProps {
+  open: boolean
   mouseX: number
   mouseY: number
   actions: ContextMenuAction[]
   onClose: () => void
 }
 
-export default function PluginContextMenu({
-  plugin, mouseX, mouseY,
-  actions, onClose,
-}: PluginContextMenuProps) {
-  const open = !!plugin
+export default function HomeContextMenu({
+  open,
+  mouseX,
+  mouseY,
+  actions,
+  onClose,
+}: HomeContextMenuProps) {
   const [subMenu, setSubMenu] = useState<SubMenuState>(null)
 
+  const activeSubMenu = useMemo(() => {
+    if (!open || !subMenu) return null
+    const parent = actions.find(action => action.id === subMenu.parentId && !!action.children?.length)
+    return parent ? subMenu : null
+  }, [actions, open, subMenu])
+
   const subMenuActions = useMemo(() => {
-    if (!subMenu) return []
-    return actions.find(action => action.id === subMenu.parentId)?.children ?? []
-  }, [actions, subMenu])
+    if (!activeSubMenu) return []
+    return actions.find(action => action.id === activeSubMenu.parentId)?.children ?? []
+  }, [actions, activeSubMenu])
 
   const openSubMenu = useCallback((action: ContextMenuAction, anchorEl: HTMLElement) => {
     if (!action.children?.length || action.disabled) return
@@ -88,18 +80,6 @@ export default function PluginContextMenu({
   const closeSubMenu = useCallback(() => {
     setSubMenu(null)
   }, [])
-
-  useEffect(() => {
-    if (!open) closeSubMenu()
-  }, [closeSubMenu, open])
-
-  useEffect(() => {
-    if (!subMenu) return
-    const activeSubmenuStillExists = actions.some(action => action.id === subMenu.parentId && !!action.children?.length)
-    if (!activeSubmenuStillExists) closeSubMenu()
-  }, [actions, closeSubMenu, subMenu])
-
-  useCloseOnOutsidePrimaryPointer(open || !!subMenu, closeAll)
 
   const renderAction = (action: ContextMenuAction, level: ContextMenuLevel) => {
     const hasChildren = !!action.children?.length
@@ -137,7 +117,7 @@ export default function PluginContextMenu({
           action.onSelect?.()
         }}
         aria-haspopup={hasChildren ? 'menu' : undefined}
-        aria-expanded={hasChildren ? subMenu?.parentId === action.id : undefined}
+        aria-expanded={hasChildren ? activeSubMenu?.parentId === action.id : undefined}
       >
         <ListItemText primary={action.label} />
         {hasChildren ? <KeyboardArrowRightRoundedIcon fontSize="small" sx={{ ml: 2, opacity: 0.64 }} /> : null}
@@ -153,18 +133,20 @@ export default function PluginContextMenu({
         anchorReference="anchorPosition"
         anchorPosition={open ? { top: mouseY, left: mouseX } : { top: 0, left: 0 }}
         onClick={event => event.stopPropagation()}
-        slotProps={HOST_CONTEXT_MENU_SLOT_PROPS}
+        slotProps={ROOT_MENU_SLOT_PROPS}
       >
         {actions.map(action => renderAction(action, 'root'))}
       </Menu>
       <Menu
-        open={!!subMenu}
-        anchorEl={subMenu?.anchorEl ?? null}
+        open={!!activeSubMenu}
+        anchorEl={activeSubMenu?.anchorEl ?? null}
         onClose={closeSubMenu}
+        hideBackdrop
+        disableAutoFocus
         anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'left' }}
         onClick={event => event.stopPropagation()}
-        slotProps={HOST_CONTEXT_MENU_SLOT_PROPS}
+        slotProps={SUB_MENU_SLOT_PROPS}
       >
         {subMenuActions.map(action => renderAction(action, 'submenu'))}
       </Menu>

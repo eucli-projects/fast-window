@@ -1,18 +1,14 @@
-use base64::engine::general_purpose;
-use base64::Engine as _;
 use serde::Serialize;
 use serde_json::{Map, Value};
-use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::plugins::{is_safe_id, safe_relative_path};
+use crate::core::{is_safe_id, safe_relative_path};
 use crate::{
-    app_data_dir, decode_base64_image_payload, image_mime_by_ext, read_json_value,
-    storage_value_path, write_json_value,
+    app_data_dir, decode_base64_image_payload, read_json_value, storage_value_path,
+    write_json_value,
 };
 
 const WALLPAPER_SETTINGS_KEY: &str = "wallpaper";
-const APP_ICON_OVERRIDES_KEY: &str = "pluginIconOverrides";
 
 #[derive(Clone)]
 struct WallpaperView {
@@ -653,128 +649,4 @@ pub(crate) fn cycle_wallpaper(
     cfg.active_id = Some(existing[next_idx].id.clone());
     write_wallpaper_config(&app, &cfg)?;
     Ok(wallpaper_settings_out(&app, &cfg))
-}
-
-#[tauri::command]
-pub(crate) fn get_plugin_icon_overrides(
-    app: tauri::AppHandle,
-) -> Result<HashMap<String, String>, String> {
-    let vp = storage_value_path(&app, "__app", APP_ICON_OVERRIDES_KEY)?;
-    let overrides = if vp.is_file() {
-        match read_json_value(&vp)? {
-            Value::Object(obj) => Some(obj),
-            _ => None,
-        }
-    } else {
-        None
-    };
-    let Some(overrides) = overrides else {
-        return Ok(HashMap::new());
-    };
-
-    let data_root = app_data_dir(&app);
-    let mut out: HashMap<String, String> = HashMap::new();
-    for (plugin_id, v) in overrides {
-        let Value::String(rel_path) = v else {
-            continue;
-        };
-        if !is_safe_id(&plugin_id) {
-            continue;
-        }
-        let Ok(rel) = safe_relative_path(&rel_path) else {
-            continue;
-        };
-        let full = data_root.join(rel);
-        let Ok(bytes) = std::fs::read(&full) else {
-            continue;
-        };
-        if bytes.is_empty() || bytes.len() > 512 * 1024 {
-            continue;
-        }
-        let mime = image_mime_by_ext(&full);
-        let b64 = general_purpose::STANDARD.encode(bytes);
-        out.insert(plugin_id.to_string(), format!("data:{mime};base64,{b64}"));
-    }
-
-    Ok(out)
-}
-
-#[tauri::command]
-pub(crate) fn set_plugin_icon_override(
-    app: tauri::AppHandle,
-    plugin_id: String,
-    data_url: String,
-) -> Result<(), String> {
-    if !is_safe_id(&plugin_id) {
-        return Err("pluginId 不合法".to_string());
-    }
-    let (bytes, ext) = decode_base64_image_payload(&data_url)?;
-    if bytes.is_empty() {
-        return Err("图片数据为空".to_string());
-    }
-    if bytes.len() > 512 * 1024 {
-        return Err("缩略图过大（>512KB）".to_string());
-    }
-
-    let vp = storage_value_path(&app, "__app", APP_ICON_OVERRIDES_KEY)?;
-    let mut overrides = if vp.is_file() {
-        match read_json_value(&vp)? {
-            Value::Object(obj) => obj,
-            _ => Map::new(),
-        }
-    } else {
-        Map::new()
-    };
-
-    let icons_dir_rel = "plugin-icons";
-    let filename = format!("{plugin_id}.{ext}");
-    let new_rel = format!("{icons_dir_rel}/{filename}");
-
-    if let Some(Value::String(old_rel_raw)) = overrides.get(&plugin_id) {
-        if old_rel_raw != &new_rel {
-            if let Ok(old_rel) = safe_relative_path(old_rel_raw) {
-                let old_full = app_data_dir(&app).join(old_rel);
-                let _ = std::fs::remove_file(old_full);
-            }
-        }
-    }
-
-    let icons_dir = app_data_dir(&app).join(icons_dir_rel);
-    std::fs::create_dir_all(&icons_dir).map_err(|e| format!("创建目录失败: {e}"))?;
-    let full = icons_dir.join(&filename);
-    std::fs::write(&full, bytes).map_err(|e| format!("写入图标失败: {e}"))?;
-
-    overrides.insert(plugin_id.clone(), Value::String(new_rel));
-    write_json_value(&vp, &Value::Object(overrides))
-}
-
-#[tauri::command]
-pub(crate) fn remove_plugin_icon_override(
-    app: tauri::AppHandle,
-    plugin_id: String,
-) -> Result<(), String> {
-    if !is_safe_id(&plugin_id) {
-        return Err("pluginId 不合法".to_string());
-    }
-    let vp = storage_value_path(&app, "__app", APP_ICON_OVERRIDES_KEY)?;
-    let overrides = if vp.is_file() {
-        match read_json_value(&vp)? {
-            Value::Object(obj) => Some(obj),
-            _ => None,
-        }
-    } else {
-        None
-    };
-    let Some(mut overrides) = overrides else {
-        return Ok(());
-    };
-
-    if let Some(Value::String(old_rel)) = overrides.remove(&plugin_id) {
-        if let Ok(old_rel) = safe_relative_path(&old_rel) {
-            let old_full = app_data_dir(&app).join(old_rel);
-            let _ = std::fs::remove_file(old_full);
-        }
-    }
-
-    write_json_value(&vp, &Value::Object(overrides))
 }

@@ -64,8 +64,8 @@ test('--append：不覆盖用户改过的宿主配置，并补齐缺失键', (t)
   assert.equal(merged.mainWindowFocusMode, 'alwaysOnTop')
   assert.equal(merged.userCustomKey, 'keep-me')
   assert.equal(merged.devConsolePort, 47821)
-  // 既有 webview 顶层键优先：追加只补缺失键，不覆盖宿主已持久化的偏好。
-  assert.equal(merged.webview.video.defaultRate, 1)
+  // 既有 mainWindowBounds 顶层键优先：追加只补缺失键，不覆盖宿主已持久化的偏好。
+  assert.equal(merged.mainWindowBounds.width, 1080)
 })
 
 test('--reset：清空重建到确定状态，批次归 1', (t) => {

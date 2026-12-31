@@ -1,5 +1,4 @@
-import type { ComponentType } from 'react'
-import type { Plugin } from '../constants'
+import type { HomeListItem } from '../constants'
 import type { AppStatus, RegisteredApp } from './types'
 
 const REGISTERED_APP_ITEM_PREFIX = 'app:'
@@ -8,9 +7,7 @@ const REGISTERED_APP_SHORTCUT_ITEM_PREFIX = 'app-shortcut:'
 export type RegisteredAppListSelection =
   | { type: 'app'; appId: string }
   | { type: 'appShortcut'; appId: string; shortcutId: string }
-  | { type: 'plugin' }
-
-const NullRegisteredAppView: ComponentType<{ onBack: () => void }> = () => null
+  | { type: 'unknown' }
 
 export function registeredAppListItemId(appId: string) {
   return `${REGISTERED_APP_ITEM_PREFIX}${appId}`
@@ -34,46 +31,48 @@ export function parseRegisteredAppListItemId(itemId: string): RegisteredAppListS
   }
 
   if (itemId.startsWith(REGISTERED_APP_ITEM_PREFIX)) {
-    return { type: 'app', appId: itemId.slice(REGISTERED_APP_ITEM_PREFIX.length) }
+    const appId = itemId.slice(REGISTERED_APP_ITEM_PREFIX.length)
+    if (appId.length > 0) return { type: 'app', appId }
   }
 
-  return { type: 'plugin' }
+  return { type: 'unknown' }
 }
 
 export function registeredAppFromListItem(apps: RegisteredApp[], itemId: string): RegisteredApp | null {
   const selection = parseRegisteredAppListItemId(itemId)
-  if (selection.type === 'plugin') return null
+  if (selection.type === 'unknown') return null
   return apps.find(app => app.id === selection.appId) ?? null
 }
 
 export function buildRegisteredAppListItems(
   apps: RegisteredApp[],
   statuses: Record<string, AppStatus>,
-): Plugin[] {
+): HomeListItem[] {
   return apps.flatMap(app => {
     const icon = app.icon || app.name[0] || 'A'
-    const appStatus = { type: 'registered-app', running: statuses[app.id]?.running === true } as const
-    const appItem: Plugin = {
+    const running = statuses[app.id]?.running === true
+    const appItem: HomeListItem = {
       id: registeredAppListItemId(app.id),
+      kind: 'app',
+      appId: app.id,
       name: app.name,
       description: app.path,
       icon,
       keyword: app.id,
-      disabled: false,
-      component: NullRegisteredAppView,
-      appStatus,
+      running,
     }
 
-    const shortcutItems: Plugin[] = (app.commands || []).map(shortcut => ({
+    const shortcutItems: HomeListItem[] = (app.commands || []).map(shortcut => ({
       id: registeredAppShortcutListItemId(app.id, shortcut.id),
+      kind: 'appShortcut',
+      appId: app.id,
+      shortcutId: shortcut.id,
       name: shortcut.title,
       description: `${app.name} · 快捷入口`,
       icon: shortcut.icon || icon,
       keyword: `${app.id} ${shortcut.id} ${shortcut.title}`,
-      disabled: false,
-      component: NullRegisteredAppView,
+      running,
       iconBadge: 'shortcut-command',
-      appStatus,
     }))
 
     return [appItem, ...shortcutItems]

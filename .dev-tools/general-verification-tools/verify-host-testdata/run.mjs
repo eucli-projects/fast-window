@@ -65,7 +65,7 @@ import { generateJson } from './lib/generator-cli.mjs'
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url)
 const SCRIPT_DIR = path.dirname(SCRIPT_PATH)
-const SEARCH_LABEL = '搜索应用或插件'
+const SEARCH_LABEL = '搜索应用'
 
 const USAGE = `用法：node .dev-tools/general-verification-tools/verify-testdata/run.mjs [--skip-build]
 

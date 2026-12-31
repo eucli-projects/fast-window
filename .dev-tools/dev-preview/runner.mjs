@@ -24,7 +24,7 @@ import { DEFAULT_SCHEMA_SUBDIR, withSchemaGuard } from './schema-guard.mjs'
 
 const APP_NAME = 'fast-window'
 const HOST_EXE_NAME = 'fast-window.exe'
-const SEARCH_INPUT_ARIA_LABEL = '搜索应用或插件'
+const SEARCH_INPUT_ARIA_LABEL = '搜索应用'
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 export const REPO_ROOT = path.resolve(SCRIPT_DIR, '..', '..')

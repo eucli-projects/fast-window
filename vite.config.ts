@@ -13,9 +13,7 @@ const BROWSER_DIRECT_ALIASES: Record<string, string> = {
   '@tauri-apps/api/event': path.join(ROOT_DIR, 'src/host/browserDirect/event.ts'),
   '@tauri-apps/api/window': path.join(ROOT_DIR, 'src/host/browserDirect/window.ts'),
   '@tauri-apps/api/app': path.join(ROOT_DIR, 'src/host/browserDirect/app.ts'),
-  '@tauri-apps/api/webviewWindow': path.join(ROOT_DIR, 'src/host/browserDirect/webviewWindow.ts'),
   '@tauri-apps/plugin-clipboard-manager': path.join(ROOT_DIR, 'src/host/browserDirect/clipboardManager.ts'),
-  '@tauri-apps/plugin-global-shortcut': path.join(ROOT_DIR, 'src/host/browserDirect/globalShortcut.ts'),
 }
 
 const HOST_UPDATE_CATALOG_PROD = path.resolve(ROOT_DIR, 'src/host/hostUpdateCatalog.ts')

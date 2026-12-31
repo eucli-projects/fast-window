@@ -47,7 +47,7 @@ pnpm run host:build:msi -- --keep-version   # 宿主 Windows MSI 安装包（复
 - 仅 `src/host/**`、`src/main.tsx` 与棘轮清单登记的文件可以直接导入 `@tauri-apps/*`；
 - `src/contracts/governanceRatchet.contract.test.ts` 用 TypeScript AST 校验清单与基线，并用真实 ESLint 对临时构造的违规样本做红灯负向反证。
 
-旧插件体系（`plugins/**`、`src/plugins/**` 及既有插件 UI 遗留文件）保持参考存档与现役 `tsc --noEmit` 可编译，但不纳入 ESLint、单文件行数或 Rust Clippy 严格门禁，也不编写锁定测试。
+全仓已彻底退役旧版 V2 插件体系与内置 WebView 能力，所有现役前端源码与双 Rust crate 统一纳入严格静态与自动化测试门禁。
 
 ## 自动化验证
 

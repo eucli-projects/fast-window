@@ -301,7 +301,7 @@ export default function SettingsAppearanceTab(props: {
             壁纸背景（主窗口）
           </Typography>
           <Typography variant="caption" color="text.secondary">
-            仅影响宿主主窗口；可调透明度与模糊，不影响插件自身渲染。
+            仅影响宿主主窗口；可调透明度与模糊，不影响独立应用窗口。
           </Typography>
         </Box>
 

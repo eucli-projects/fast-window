@@ -106,7 +106,7 @@ async function findMainConnection(cdpPort, { timeoutMs = 30_000 } = {}) {
         connection = await attachPageTarget(target)
         await waitForExpression(
           connection,
-          `document.readyState === 'complete' && !!document.querySelector('input[aria-label="搜索应用或插件"]')`,
+          `document.readyState === 'complete' && !!document.querySelector('input[aria-label="搜索应用"]')`,
           { timeoutMs: 4_000, intervalMs: 100, description: '宿主主界面' },
         )
         return { target, connection }

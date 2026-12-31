@@ -1,6 +1,6 @@
 # Fast Window
 
-一个基于 **Tauri v2 + React + Vite** 的桌面宿主平台：管理并联动多个 v5 应用（桌面类 / 服务类），兼容旧版插件运行；开发治理与自动化测试底座对齐 `eucli-repo-base@0.1.0` 与 `eucli-test-base@0.8.0`。
+一个基于 **Tauri v2 + React + Vite** 的桌面宿主平台：管理并联动多个 v5 应用（桌面类 / 服务类）；开发治理与自动化测试底座对齐 `eucli-repo-base@0.1.0` 与 `eucli-test-base@0.8.0`。
 
 面向使用者安装：请直接从 [Releases](https://github.com/eucli-projects/fast-window/releases) 下载并运行安装包/可执行文件。
 
@@ -20,8 +20,6 @@
 | [开发、构建与自动化验证](docs/development.md) | 环境要求、本地启动、MSI 构建、静态门禁、全量验证矩阵与云端 CI 协作流 | 初次接手、本地开发、跑验证或提 PR 时 |
 | [平台架构与运行语义](docs/platform-architecture.md) | v5 三层侧车架构、双模式运行、窗口快捷键「先找回再收起」与升级约定 | 开发或接入 v5 App、修改宿主窗口/进程控制时 |
 | [应用服务发现与直连接入](docs/service-discovery.md) | `fw-capabilities.json` 静态声明、`FW_HOST_SERVICE_*` 注入、发现/连接接口与错误码 | 接入服务提供方/消费方或修改平台发现协议时 |
-| [旧版插件契约 (`plugins.md`)](docs/plugins.md) | 旧版 iframe 插件 Manifest、能力声明、沙箱约束与目录兼容说明（仅作参考兼容） | 排查或本地导入旧版参考插件（`plugins/`）时 |
-| [Tauri Proxy Gateway 设计](docs/tauri-proxy-gateway.md) | 旧版插件安检门与转发网关（iframe 沙箱）架构与安全边界设计 | 维护旧版插件代理网关与权限控制时 |
 | [FastWindow CLI (`fwin`)](fastwindow-cli/README.md) | 官方独立 Rust 命令行控制客户端的五大控制域、退出码、便携配置与构建 | 通过命令行或 AI 代理管理宿主与应用时 |
 | [启动配置 (`launch/`)](launch/README.md) | 同机多实例隔离标识、数据目录、控制端口与 CF 分支启动配置 | 本机多开宿主、配置端口或隔离数据目录时 |
 
@@ -63,7 +61,7 @@
 | [verify-data-migration](.dev-tools/cmd/verify-data-migration/README.md) | 数据迁移与故障恢复安全 | 落地多步跨版本存储演进与备份回滚验收时 |
 | [verify-extension-install](.dev-tools/cmd/verify-extension-install/README.md) | 扩展安装、更新与破包拦截 | 补齐本地模拟源安装升级与破包拒装专项验收时 |
 | [verify-subprocess-safety](.dev-tools/cmd/verify-subprocess-safety/README.md) | 子进程限流与进程树安全终止 | 补齐受管子应用输出限流防洪与进程树清扫压测时 |
-| [verify-security-policy](.dev-tools/cmd/verify-security-policy/README.md) | 安全策略判定验证 | 补齐网关权限引擎与路径守卫绕过/误杀测试时 |
+| [verify-security-policy](.dev-tools/cmd/verify-security-policy/README.md) | 安全策略判定验证 | 补齐路径守卫与安装边界绕过/误杀测试时 |
 | [verify-build-cache](.dev-tools/cmd/verify-build-cache/README.md) | 云端构建缓存配置与同仓互通 | 固化日常 CI 与发版流跨工作流缓存一致性门禁时 |
 | [verify-path-centralization](.dev-tools/cmd/verify-path-centralization/README.md) | 路径与文件名函数化归口（去硬拼接） | 统一收敛宿主配置/数据/缓存路径构造并加门禁时 |
 | [verify-visual-tokens](.dev-tools/cmd/verify-visual-tokens/README.md) | 视觉色号与间距设计令牌化（去硬编码） | 补齐前端色号与间距设计令牌化静态门禁时 |

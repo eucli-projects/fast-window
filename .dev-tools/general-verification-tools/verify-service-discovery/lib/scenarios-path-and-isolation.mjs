@@ -165,8 +165,8 @@ export async function verifyPathSwitchRegressions({
   try {
     await waitForExpression(
       mainCdp,
-      `!!document.querySelector('[data-plugin-id="app:sim-path-switch"]')
-        && !!document.querySelector('[data-plugin-id="app-shortcut:sim-path-switch:open"]')`,
+      `!!document.querySelector('[data-home-item-id="app:sim-path-switch"]')
+        && !!document.querySelector('[data-home-item-id="app-shortcut:sim-path-switch:open"]')`,
       { timeoutMs: 10_000, intervalMs: 100, description: '主页出现路径切换应用及其快捷入口' },
     )
     await installToastCapture(mainCdp)

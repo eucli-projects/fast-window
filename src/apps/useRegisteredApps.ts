@@ -4,11 +4,16 @@ import { loadRegistry, addApp, replaceApp, removeApp, updateApp } from './appReg
 
 export function useRegisteredApps() {
   const [apps, setApps] = useState<RegisteredApp[]>([])
+  const [loading, setLoading] = useState(true)
 
   const load = useCallback(async () => {
-    const list = await loadRegistry()
-    setApps(list)
-    return list
+    try {
+      const list = await loadRegistry()
+      setApps(list)
+      return list
+    } finally {
+      setLoading(false)
+    }
   }, [])
 
   const add = useCallback(async (app: RegisteredApp) => {
@@ -31,5 +36,5 @@ export function useRegisteredApps() {
     await load()
   }, [load])
 
-  return { apps, load, add, replace, remove, update }
+  return { apps, loading, load, add, replace, remove, update }
 }

@@ -4,7 +4,6 @@ import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded'
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import DragIndicatorRoundedIcon from '@mui/icons-material/DragIndicatorRounded'
-import FileUploadRoundedIcon from '@mui/icons-material/FileUploadRounded'
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded'
 import SettingsRoundedIcon from '@mui/icons-material/SettingsRounded'
 import StorageRoundedIcon from '@mui/icons-material/StorageRounded'
@@ -14,7 +13,7 @@ import ViewModuleRoundedIcon from '@mui/icons-material/ViewModuleRounded'
 import AppsRoundedIcon from '@mui/icons-material/AppsRounded'
 import NavigateBeforeRoundedIcon from '@mui/icons-material/NavigateBeforeRounded'
 import NavigateNextRoundedIcon from '@mui/icons-material/NavigateNextRounded'
-import type { PluginBrowseLayout } from './constants'
+import type { HomeBrowseLayout } from './constants'
 import HostUpdateTitleBadge from './components/HostUpdateTitleBadge'
 
 export interface TitleBarProps {
@@ -28,7 +27,6 @@ export interface TitleBarProps {
   wallpaperSwitchDisabled?: boolean
   onStore?: () => void
   onAppBackground?: () => void
-  onImportPlugin?: () => void
   onSettings?: () => void
   onRefresh?: () => void
   refreshDisabled?: boolean
@@ -36,7 +34,7 @@ export interface TitleBarProps {
   onStartReorder?: () => void
   onSaveReorder?: () => void
   onCancelReorder?: () => void
-  browseLayout?: PluginBrowseLayout
+  browseLayout?: HomeBrowseLayout
   onToggleBrowseLayout?: () => void
   hostUpdateVersion?: string
   onOpenHostUpdate?: () => void
@@ -55,7 +53,6 @@ export default function TitleBar(props: TitleBarProps) {
     wallpaperSwitchDisabled,
     onStore,
     onAppBackground,
-    onImportPlugin,
     onSettings,
     onRefresh,
     refreshDisabled,
@@ -129,11 +126,6 @@ export default function TitleBar(props: TitleBarProps) {
                     <NavigateNextRoundedIcon fontSize="small" />
                   </IconButton>
                 </>
-              ) : null}
-              {onImportPlugin ? (
-                <IconButton aria-label="导入插件" size="small" onClick={onImportPlugin}>
-                  <FileUploadRoundedIcon fontSize="small" />
-                </IconButton>
               ) : null}
               {onRefresh ? (
                 <IconButton aria-label="刷新" size="small" onClick={onRefresh} disabled={refreshDisabled}>

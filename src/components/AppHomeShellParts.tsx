@@ -11,9 +11,8 @@ import {
 } from '@mui/material'
 import StorefrontRoundedIcon from '@mui/icons-material/StorefrontRounded'
 import { hostButtonSx } from './hostUiStyles'
-import type { ContextMenuAction } from '../PluginContextMenu'
-import type { Plugin } from '../constants'
-import type { PluginLoadRejection } from '../plugins/pluginLoader'
+import type { ContextMenuAction } from './home/HomeContextMenu'
+import type { HomeListItem } from '../constants'
 import type { WallpaperSettings, WallpaperView } from '../wallpaper'
 import {
   appStopConfirmLabel,
@@ -24,7 +23,6 @@ import {
 } from '../apps/appStop'
 import { parseRegisteredAppListItemId } from '../apps/listItems'
 import type { RegisteredApp } from '../apps/types'
-import { movePluginById } from '../utils'
 
 export type IconContextMenuHandlers = {
   chooseImage: () => void
@@ -51,14 +49,10 @@ export function buildIconContextMenuAction(handlers: IconContextMenuHandlers): C
   }
 }
 
-export function buildPluginContextMenuActions(params: {
-  plugin: Plugin | null
+export function buildAppContextMenuActions(params: {
+  item: HomeListItem | null
   app: RegisteredApp | null
-  loading: boolean
-  refreshingId: string | null
-  uninstallingPluginId: string | null
   onOpenAppDetail: (appId: string) => void
-  onOpenPluginDetail: (plugin: Plugin) => void
   onChooseIcon: () => void
   onPasteIcon: () => void
   onResetIcon: () => void
@@ -67,86 +61,40 @@ export function buildPluginContextMenuActions(params: {
   onOpenAppFolder: (app: RegisteredApp) => void
   onRequestStopApp: (app: RegisteredApp, mode: 'graceful' | 'force') => void
   onRequestRegistrationEdit: (app: RegisteredApp) => void
-  onRefreshPlugin: (plugin: Plugin) => void
-  onRequestPluginUninstall: (plugin: Plugin) => void
 }): ContextMenuAction[] {
-  const { plugin, app } = params
-  if (!plugin) return []
-  const selection = parseRegisteredAppListItemId(plugin.id)
-  const detailAction: ContextMenuAction = app
-    ? { id: 'detail', label: '详情', onSelect: () => params.onOpenAppDetail(app.id) }
-    : { id: 'detail', label: '详情', onSelect: () => params.onOpenPluginDetail(plugin) }
-  const selectedShortcut = app && selection.type === 'appShortcut'
+  const { item, app } = params
+  if (!item || !app) return []
+
+  const selection = parseRegisteredAppListItemId(item.id)
+  const selectedShortcut = selection.type === 'appShortcut'
     ? app.commands.find(shortcut => shortcut.id === selection.shortcutId)
     : null
   const iconAction = buildIconContextMenuAction({
     chooseImage: params.onChooseIcon,
     pasteImage: params.onPasteIcon,
     resetDefault: params.onResetIcon,
-    resetDefaultLabel: selectedShortcut ? '恢复为跟随 App 图标' : undefined,
+    resetDefaultLabel: selectedShortcut ? '恢复为跟随应用图标' : undefined,
     resetDefaultDisabled: selectedShortcut ? !selectedShortcut.icon : undefined,
   })
-  const commonActions: ContextMenuAction[] = [detailAction, iconAction]
-
-  if (app) {
-    const entryActions: ContextMenuAction[] = selection.type === 'appShortcut'
-      ? [{
-          id: 'remove-app-shortcut-entry',
-          label: '从主页移除此快捷入口',
-          color: 'error',
-          onSelect: () => params.onRemoveAppShortcut(app, selection.shortcutId),
-        }]
-      : []
-    return [
-      { id: 'restart-app', label: '重启', onSelect: () => params.onRestartApp(app) },
-      { id: 'open-app-folder', label: '打开 App 文件夹', onSelect: () => params.onOpenAppFolder(app) },
-      { id: 'stop-app', label: appStopMenuLabel('graceful'), color: 'error', onSelect: () => params.onRequestStopApp(app, 'graceful') },
-      { id: 'force-stop-app', label: appStopMenuLabel('force'), color: 'error', onSelect: () => params.onRequestStopApp(app, 'force') },
-      { id: 'registration-edit', label: '注册编辑', onSelect: () => params.onRequestRegistrationEdit(app) },
-      ...entryActions,
-      ...commonActions,
-    ]
-  }
+  const entryActions: ContextMenuAction[] = selection.type === 'appShortcut'
+    ? [{
+        id: 'remove-app-shortcut-entry',
+        label: '从主页移除此快捷入口',
+        color: 'error',
+        onSelect: () => params.onRemoveAppShortcut(app, selection.shortcutId),
+      }]
+    : []
 
   return [
-    {
-      id: 'refresh-plugin',
-      label: '刷新',
-      disabled: params.loading || params.refreshingId === plugin.id,
-      onSelect: () => params.onRefreshPlugin(plugin),
-    },
-    {
-      id: 'uninstall-plugin',
-      label: '卸载',
-      color: 'error',
-      disabled: params.loading || params.uninstallingPluginId === plugin.id,
-      onSelect: () => params.onRequestPluginUninstall(plugin),
-    },
-    ...commonActions,
+    { id: 'restart-app', label: '重启', onSelect: () => params.onRestartApp(app) },
+    { id: 'open-app-folder', label: '打开应用文件夹', onSelect: () => params.onOpenAppFolder(app) },
+    { id: 'stop-app', label: appStopMenuLabel('graceful'), color: 'error', onSelect: () => params.onRequestStopApp(app, 'graceful') },
+    { id: 'force-stop-app', label: appStopMenuLabel('force'), color: 'error', onSelect: () => params.onRequestStopApp(app, 'force') },
+    { id: 'registration-edit', label: '注册编辑', onSelect: () => params.onRequestRegistrationEdit(app) },
+    ...entryActions,
+    { id: 'detail', label: '详情', onSelect: () => params.onOpenAppDetail(app.id) },
+    iconAction,
   ]
-}
-
-export function reorderEnabledPlugins(
-  allPlugins: Plugin[],
-  draggingId: string,
-  targetId: string,
-  dragOverAfter: boolean,
-): Plugin[] | null {
-  const enabled = allPlugins.filter(p => !p.disabled)
-  const nextEnabled = movePluginById(enabled, draggingId, targetId, dragOverAfter)
-  if (nextEnabled === enabled) return null
-  const nextAll: Plugin[] = []
-  let enabledIndex = 0
-  for (const p of allPlugins) {
-    if (p.disabled) {
-      nextAll.push(p)
-    } else {
-      const hit = nextEnabled[enabledIndex]
-      enabledIndex += 1
-      nextAll.push(hit || p)
-    }
-  }
-  return nextAll.length === allPlugins.length ? nextAll : null
 }
 
 export function AppWallpaperLayer(props: {
@@ -181,64 +129,30 @@ export function AppWallpaperLayer(props: {
 }
 
 export function AppHomeEmptyState(props: {
-  pluginsDir: string
   reorderMode: boolean
   loading: boolean
-  pluginRejected: PluginLoadRejection[]
-  onOpenPluginsDir: () => void
   onOpenStore: () => void
-  onReloadPlugins: () => void
+  onRefresh: () => void
 }) {
-  const {
-    pluginsDir,
-    reorderMode,
-    loading,
-    pluginRejected,
-    onOpenPluginsDir,
-    onOpenStore,
-    onReloadPlugins,
-  } = props
+  const { reorderMode, loading, onOpenStore, onRefresh } = props
   return (
     <Box sx={{ py: 4, textAlign: 'center' }}>
-      <Typography variant="body2" color="text.secondary">没有找到应用或插件</Typography>
-      {pluginsDir ? (
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1, px: 2, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          插件目录：{pluginsDir}
-        </Typography>
-      ) : null}
-      <Box sx={{ mt: 1, display: 'flex', justifyContent: 'center', gap: 1, flexWrap: 'wrap' }}>
-        <Button size="small" variant="text" sx={hostButtonSx} onClick={onOpenPluginsDir}>
-          打开插件目录
+      <Typography variant="body2" color="text.secondary">没有找到应用</Typography>
+      <Box sx={{ mt: 1.5, display: 'flex', justifyContent: 'center', gap: 1, flexWrap: 'wrap' }}>
+        <Button
+          size="small"
+          variant="contained"
+          onClick={onOpenStore}
+          disabled={reorderMode}
+          startIcon={<StorefrontRoundedIcon fontSize="small" />}
+          sx={hostButtonSx}
+        >
+          去应用商店
         </Button>
-        <Button size="small" variant="contained" onClick={onOpenStore} disabled={reorderMode} startIcon={<StorefrontRoundedIcon fontSize="small" />} sx={hostButtonSx}>
-          去插件商店
-        </Button>
-        <Button size="small" variant="text" sx={hostButtonSx} onClick={onReloadPlugins} disabled={loading}>
+        <Button size="small" variant="text" sx={hostButtonSx} onClick={onRefresh} disabled={loading}>
           重新扫描
         </Button>
       </Box>
-      {pluginRejected.length ? (
-        <Box sx={{ mt: 2, mx: 'auto', maxWidth: 720, textAlign: 'left', px: 2 }}>
-          <Alert severity="warning" sx={{ border: 0, borderRadius: 2.5 }}>
-            <Typography variant="body2" sx={{ fontWeight: 700 }}>
-              发现 {pluginRejected.length} 个插件目录，但加载被拒绝
-            </Typography>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-              常见原因：apiVersion 不匹配、ui.type 不是 iframe、requires 缺失/含未知能力、manifest.id 与目录名不一致。
-            </Typography>
-            <Box component="ul" sx={{ mt: 1, mb: 0, pl: 2 }}>
-              {pluginRejected.slice(0, 6).map(r => (
-                <li key={`${r.pluginId}:${r.reason}`}>
-                  <Typography variant="caption">{r.pluginId}：{r.reason}</Typography>
-                </li>
-              ))}
-              {pluginRejected.length > 6 ? (
-                <li><Typography variant="caption" color="text.secondary">…还有 {pluginRejected.length - 6} 个（详情见控制台日志）</Typography></li>
-              ) : null}
-            </Box>
-          </Alert>
-        </Box>
-      ) : null}
     </Box>
   )
 }
@@ -252,7 +166,7 @@ export function AppStopConfirmDialog(props: {
   const { state, stoppingAppId, onClose, onConfirm } = props
   return (
     <Dialog open={!!state} onClose={onClose} fullWidth maxWidth="xs">
-      <DialogTitle>{state ? appStopDialogTitle(state.mode) : '停止 v5 应用'}</DialogTitle>
+      <DialogTitle>{state ? appStopDialogTitle(state.mode) : '停止应用'}</DialogTitle>
       <DialogContent sx={{ pt: '8px !important' }}>
         <Typography variant="body2">
           {state ? appStopDialogDescription(state.mode, state.app.name) : ''}

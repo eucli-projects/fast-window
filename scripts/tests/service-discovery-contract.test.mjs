@@ -25,6 +25,23 @@ const FORBIDDEN_LEGACY_PATHS = [
   'src-tauri/src/capability_server',
   'src-tauri/src/app_capabilities.rs',
   'src-tauri/src/cli_control/handlers/capabilities.rs',
+  'plugins',
+  'src/plugins',
+  'src/usePlugins.ts',
+  'src/components/ImportPluginDialog.tsx',
+  'src/components/BrowserBarWindow.tsx',
+  'src/components/settings/SettingsPluginsTab.tsx',
+  'src/components/settings/SettingsWebviewTab.tsx',
+  'src-tauri/src/plugins.rs',
+  'src-tauri/src/plugin_assets.rs',
+  'src-tauri/src/plugin_files.rs',
+  'src-tauri/src/plugin_images.rs',
+  'src-tauri/src/plugin_uninstall.rs',
+  'src-tauri/src/sqlite_gateway.rs',
+  'src-tauri/src/tasks',
+  'src-tauri/src/http_api.rs',
+  'src-tauri/src/browser_commands.rs',
+  'src-tauri/src/browser_stack.rs',
 ]
 
 function walkFiles(dir, extensions, { excludeDirs = [] } = {}) {
@@ -51,9 +68,7 @@ function activeHostSourceFiles() {
   return [
     ...walkFiles(path.join(REPO_ROOT, 'src-tauri', 'src'), ['.rs']),
     ...walkFiles(path.join(REPO_ROOT, 'fastwindow-cli', 'src'), ['.rs']),
-    ...walkFiles(path.join(REPO_ROOT, 'src'), ['.ts', '.tsx'], {
-      excludeDirs: ['src/plugins'],
-    }),
+    ...walkFiles(path.join(REPO_ROOT, 'src'), ['.ts', '.tsx']),
   ]
 }
 
@@ -132,7 +147,6 @@ test('前端所有受管应用启动入口均统一反馈失败提示，不得�
   const uiLaunchFiles = [
     'src/App.tsx',
     'src/apps/AppBackgroundPanel.tsx',
-    'src/apps/AppActivationView.tsx',
   ]
   const violations = []
   for (const rel of uiLaunchFiles) {

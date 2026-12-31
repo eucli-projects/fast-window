@@ -42,7 +42,7 @@ import {
 } from '../../common/host-harness/runtime.mjs'
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url)
-export const SEARCH_LABEL = '搜索应用或插件'
+export const SEARCH_LABEL = '搜索应用'
 
 export function parseArgs(argv = []) {
   const options = { help: false }
@@ -149,20 +149,38 @@ async function runVerification(startedAt) {
     if (!initialText.includes('Browser Direct Demo') || !initialText.includes('Browser Direct Ledger')) {
       throw new VerificationError(`主页未展示预期的已注册应用：${initialText.slice(0, 400)}`)
     }
-    const initialItems = await countBySelector(connection, '[data-plugin-id]')
+    const initialItems = await countBySelector(connection, '[data-home-item-id]')
     if (initialItems !== 3) {
       throw new VerificationError(`主页应仅展示两个应用和一个快捷入口，实际有 ${initialItems} 项`)
     }
-    if (await countBySelector(connection, '[aria-label="能力登记簿"], [data-plugin-id^="app-capability:"]')) {
-      throw new VerificationError('主页仍显示宿主能力消费入口')
+    if (await countBySelector(connection, '[aria-label="能力登记簿"], [data-home-item-id^="app-capability:"], [aria-label="导入插件"]')) {
+      throw new VerificationError('主页仍显示已退役的宿主能力消费或导入插件入口')
     }
     pass('home app entries', `items=${initialItems}`)
     report.steps.push({ step: 'home-entries', status: 'pass', items: initialItems })
 
+    // 验证 Muuri V5 拖拽排序模式可正常挂载、退出与保存且无控制台报错。
+    await clickByAriaLabel(connection, '拖拽排序模式')
+    await waitForExpression(
+      connection,
+      `!!document.querySelector('[data-testid="home-muuri-sortable-grid"]')
+        && document.querySelectorAll('[data-testid="home-muuri-sortable-grid"] [data-home-item-id]').length === ${initialItems}`,
+      { timeoutMs: 10_000, description: '进入 Muuri 拖拽排序模式' },
+    )
+    await clickByAriaLabel(connection, '保存排序')
+    await waitForExpression(
+      connection,
+      `!document.querySelector('[data-testid="home-muuri-sortable-grid"]')
+        && document.querySelectorAll('[data-home-item-id]').length === ${initialItems}`,
+      { timeoutMs: 10_000, description: '保存 Muuri 排序并回到主页列表' },
+    )
+    pass('home muuri reorder', `items=${initialItems}`)
+    report.steps.push({ step: 'home-muuri-reorder', status: 'pass' })
+
     await setInputByAriaLabel(connection, SEARCH_LABEL, 'ledger')
     await waitForExpression(
       connection,
-      `document.querySelectorAll('[data-plugin-id]').length === 1
+      `document.querySelectorAll('[data-home-item-id]').length === 1
         && (document.body.innerText || '').includes('Browser Direct Ledger')`,
       { timeoutMs: 10_000, description: '搜索过滤到 Ledger' },
     )
@@ -171,15 +189,15 @@ async function runVerification(startedAt) {
     await setInputByAriaLabel(connection, SEARCH_LABEL, '打开主面板')
     await waitForExpression(
       connection,
-      `document.querySelectorAll('[data-plugin-id]').length === 1
-        && !!document.querySelector('[data-plugin-id="app-shortcut:browser-direct-demo:open"]')`,
+      `document.querySelectorAll('[data-home-item-id]').length === 1
+        && !!document.querySelector('[data-home-item-id="app-shortcut:browser-direct-demo:open"]')`,
       { timeoutMs: 10_000, description: '搜索过滤到已登记的快捷入口' },
     )
     pass('home shortcut search', 'shortcut=open items=1')
     report.steps.push({ step: 'shortcut-search', status: 'pass' })
 
     await setInputByAriaLabel(connection, SEARCH_LABEL, '')
-    await waitForExpression(connection, `document.querySelectorAll('[data-plugin-id]').length === ${initialItems}`, {
+    await waitForExpression(connection, `document.querySelectorAll('[data-home-item-id]').length === ${initialItems}`, {
       timeoutMs: 10_000,
       description: '清空搜索恢复列表',
     })
@@ -190,7 +208,11 @@ async function runVerification(startedAt) {
       timeoutMs: 10_000,
       description: '设置页常规面板',
     })
-    pass('settings view', 'general panel visible')
+    const settingsTabsText = await bodyText(connection)
+    if (settingsTabsText.includes('插件管理') || settingsTabsText.includes('WebView')) {
+      throw new VerificationError('设置页仍残留已退役的插件管理或 WebView 分类')
+    }
+    pass('settings view', 'general panel visible (no plugins/webview tabs)')
 
     await clickByText(connection, '[role="tab"]', '外观')
     await waitForExpression(connection, `(document.body.innerText || '').includes('壁纸背景（主窗口）')`, {

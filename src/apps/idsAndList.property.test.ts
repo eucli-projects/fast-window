@@ -1,6 +1,6 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import type { Plugin } from '../constants'
+import type { HomeListItem } from '../constants'
 import type { RegisteredApp } from './types'
 import { generateSafeId } from './ids'
 import {
@@ -11,7 +11,6 @@ import {
 } from './listItems'
 import { filterListItems } from '../searchFilter'
 
-const StubView = () => null
 const SAFE_ID = fc.stringMatching(/^[A-Za-z0-9_-]{1,16}$/)
 const TEXT = fc.string({ maxLength: 24 }).map(value => `n${value}`)
 const HOSTILE_TEXT = fc.constantFrom(
@@ -62,15 +61,16 @@ function toRegisteredApp(raw: {
   }
 }
 
-function toPlugin(raw: { id: string; name: string; keyword: string | undefined }): Plugin {
+function toHomeItem(raw: { id: string; name: string; keyword: string | undefined }): HomeListItem {
   return {
-    id: raw.id,
+    id: `app:${raw.id}`,
+    kind: 'app',
+    appId: raw.id,
     name: raw.name,
     description: raw.name,
     icon: 'x',
     keyword: raw.keyword,
-    disabled: false,
-    component: StubView,
+    running: false,
   }
 }
 
@@ -87,7 +87,6 @@ describe('应用 ID 归一属性', () => {
         const id = generateSafeId(name)
         expect(id.length).toBeGreaterThan(0)
         expect(id.length).toBeLessThanOrEqual(32)
-        // 字符集本身已排除路径分隔符、点号、冒号与非 ASCII 字符。
         expect(id).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
         expect(generateSafeId(id)).toBe(id)
         expect(generateSafeId(name)).toBe(id)
@@ -124,7 +123,7 @@ describe('列表项 ID 属性', () => {
     fc.assert(
       fc.property(fc.oneof(fc.string(), HOSTILE_TEXT), itemId => {
         const selection = parseRegisteredAppListItemId(itemId)
-        expect(['app', 'appShortcut', 'plugin']).toContain(selection.type)
+        expect(['app', 'appShortcut', 'unknown']).toContain(selection.type)
         if (selection.type === 'app') expect(itemId.startsWith('app:')).toBe(true)
         if (selection.type === 'appShortcut') expect(itemId.startsWith('app-shortcut:')).toBe(true)
       }),
@@ -146,6 +145,7 @@ describe('注册应用列表构建属性', () => {
           let cursor = 0
           for (const app of apps) {
             const appItem = items[cursor]
+            expect(appItem.kind).toBe('app')
             expect(appItem.iconBadge).toBeUndefined()
             expect(appItem.id).toBe(registeredAppListItemId(app.id))
             expect(parseRegisteredAppListItemId(appItem.id)).toEqual({ type: 'app', appId: app.id })
@@ -153,6 +153,7 @@ describe('注册应用列表构建属性', () => {
 
             for (const shortcut of app.commands) {
               const shortcutItem = items[cursor]
+              expect(shortcutItem.kind).toBe('appShortcut')
               expect(shortcutItem.iconBadge).toBe('shortcut-command')
               expect(shortcutItem.icon).toBe(shortcut.icon || appItem.icon)
               expect(shortcutItem.id).toBe(registeredAppShortcutListItemId(app.id, shortcut.id))
@@ -178,7 +179,7 @@ describe('列表搜索过滤属性', () => {
   it('空查询保持原列表引用，非空查询保持输入顺序的子序列', () => {
     fc.assert(
       fc.property(fc.array(FILTER_ITEM, { maxLength: 10 }), fc.oneof(fc.string(), HOSTILE_TEXT), (rawItems, query) => {
-        const items = rawItems.map(toPlugin)
+        const items = rawItems.map(toHomeItem)
         expect(filterListItems(items, '')).toBe(items)
 
         const filtered = filterListItems(items, query)
@@ -195,7 +196,7 @@ describe('列表搜索过滤属性', () => {
   it('过滤是大小写与首尾空白不敏感的幂等谓词', () => {
     fc.assert(
       fc.property(fc.array(FILTER_ITEM, { maxLength: 10 }), fc.oneof(fc.string(), HOSTILE_TEXT), (rawItems, query) => {
-        const items = rawItems.map(toPlugin)
+        const items = rawItems.map(toHomeItem)
         const filtered = filterListItems(items, query)
         const needle = query.trim().toLowerCase()
 

@@ -1,7 +1,5 @@
 use std::path::Path;
 
-use tauri::Url;
-
 #[tauri::command]
 pub(crate) fn open_external_url(url: String) -> Result<(), String> {
     let mut u = url.trim().to_string();
@@ -18,36 +16,6 @@ pub(crate) fn open_external_url(url: String) -> Result<(), String> {
     }
 
     open::that(&u).map_err(|e| format!("打开链接失败: {e}"))?;
-    Ok(())
-}
-
-#[tauri::command]
-pub(crate) fn open_external_uri(uri: String) -> Result<(), String> {
-    let mut u = uri.trim().to_string();
-    if u.is_empty() {
-        return Ok(());
-    }
-    if u.chars().any(|c| c.is_whitespace()) {
-        return Err("uri 不允许包含空白字符，请先进行 URL 编码（例如空格用 %20）".to_string());
-    }
-    if u.contains('\\') {
-        u = u.replace('\\', "/");
-    }
-
-    let parsed = Url::parse(&u).map_err(|e| format!("uri 解析失败: {e}"))?;
-    let scheme = parsed.scheme().to_ascii_lowercase();
-    // 避免把 Windows 路径（如 C:/xxx）误判成 scheme。
-    if scheme.len() < 2 {
-        return Err("uri scheme 不合法（太短）".to_string());
-    }
-    if scheme == "file" {
-        return Err("不允许打开 file:// uri".to_string());
-    }
-    if scheme == "javascript" {
-        return Err("不允许打开 javascript: uri".to_string());
-    }
-
-    open::that(parsed.as_str()).map_err(|e| format!("打开失败: {e}"))?;
     Ok(())
 }
 

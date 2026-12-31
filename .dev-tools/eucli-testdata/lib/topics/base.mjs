@@ -11,18 +11,6 @@ export const BASE_HOST_CONFIG = {
   mainWindowFocusMode: 'autoHide',
   autoStart: false,
   mainWindowBounds: { x: 180, y: 120, width: 1080, height: 720 },
-  browserWindowBounds: { x: 200, y: 140, width: 1180, height: 605 },
-  webview: {
-    video: {
-      defaultRate: 1,
-      maxRate: 16,
-      presets: [
-        { label: '1x', rate: 1 },
-        { label: '1.5x', rate: 1.5 },
-        { label: '2x', rate: 2 },
-      ],
-    },
-  },
 }
 
 export function apply() {

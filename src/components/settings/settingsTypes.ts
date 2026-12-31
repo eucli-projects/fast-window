@@ -1,8 +1,5 @@
 export const DEFAULT_WAKE_SHORTCUT = 'control+alt+Space'
-export const MAX_VIDEO_RATE = 16
 export const PROJECT_GITHUB_URL = 'https://github.com/eucli-projects/fast-window'
-export const APP_STORAGE_ID = '__app'
-export const DISABLED_PLUGINS_KEY = 'disabledPlugins'
 
 export type AutoStartStatus = {
   supported: boolean
@@ -11,54 +8,6 @@ export type AutoStartStatus = {
 }
 
 export type MainWindowFocusMode = 'autoHide' | 'normal' | 'alwaysOnTop'
-
-export type WebviewVideoSpeedPreset = {
-  label: string
-  rate: number
-  shortcut?: string | null
-}
-
-export type WebviewSettings = {
-  video: {
-    defaultRate: number
-    maxRate: number
-    presets: WebviewVideoSpeedPreset[]
-  }
-}
-
-export type PluginManageItem = {
-  id: string
-  name: string
-  version: string
-  description: string
-  icon?: string
-}
-
-export const DEFAULT_WEBVIEW_SETTINGS: WebviewSettings = {
-  video: {
-    defaultRate: 1,
-    maxRate: MAX_VIDEO_RATE,
-    presets: [
-      { label: '1x', rate: 1, shortcut: null },
-      { label: '1.5x', rate: 1.5, shortcut: null },
-      { label: '2x', rate: 2, shortcut: null },
-    ],
-  },
-}
-
-export function normalizeStringList(value: unknown): string[] {
-  if (!Array.isArray(value)) return []
-  const list: string[] = []
-  for (const item of value) {
-    if (typeof item === 'string' && item.trim()) list.push(item)
-  }
-  return list
-}
-
-export function clampRate(raw: number): number {
-  if (!Number.isFinite(raw)) return 1
-  return Math.min(MAX_VIDEO_RATE, Math.max(0.25, raw))
-}
 
 export async function pickImageFile(): Promise<File | null> {
   return new Promise(resolve => {

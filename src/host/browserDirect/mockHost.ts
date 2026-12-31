@@ -66,7 +66,8 @@ function storageCompositeKey(args: InvokeArgs): string {
 
 function seedMockStorage(previewEnabled: boolean): void {
   mockStorage.clear()
-  mockStorage.set('__app:pluginBrowseLayout', 'list')
+  mockStorage.set('__app:homeBrowseLayout', 'list')
+  mockStorage.set('__app:homeItemOrder', [])
   mockStorage.set('__app:hostAutoUpdateCheckEnabled', previewEnabled)
   mockStorage.set('__app:hostAutoUpdateCheckIntervalMinutes', DEFAULT_HOST_UPDATE_CHECK_INTERVAL_MINUTES)
   mockStorage.set('__app:hostUpdateDismissedVersion', null)
@@ -150,10 +151,7 @@ const DEFAULT_CLI_CONTROL = {
 
 const HANDLERS: Record<string, InvokeHandler> = {
   get_data_dir: () => value('/browser-direct/data'),
-  get_plugins_dir: () => value('/browser-direct/plugins'),
   get_apps_dir: () => value('/browser-direct/apps'),
-  list_plugins: () => value([]),
-  get_plugin_icon_overrides: () => value({}),
   storage_get: readStorageValue,
   storage_set: writeStorageValue,
   storage_remove: removeStorageValue,
@@ -176,9 +174,7 @@ const HANDLERS: Record<string, InvokeHandler> = {
   get_auto_start: () => value({ supported: false, enabled: false, scope: 'unsupported' }),
   get_main_window_focus_mode: () => value('autoHide'),
   get_main_window_mode_shortcut: () => value(''),
-  get_webview_settings: () => value(null),
   app_icon_data_url: () => value(''),
-  host_activate_plugin: () => value(null),
   host_toast: dispatchToast,
   cli_control_status: () => value(DEFAULT_CLI_CONTROL),
   cli_control_set_enabled: args => value({ ...DEFAULT_CLI_CONTROL, enabled: Boolean(args?.enabled) }),

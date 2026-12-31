@@ -7,5 +7,5 @@ test('verify-ui-light: parseArgs handles defaults, help, and rejects unknown fla
   assert.deepEqual(parseArgs(['-h']), { help: true })
   assert.deepEqual(parseArgs(['--help']), { help: true })
   assert.throws(() => parseArgs(['--bad-flag']), /未知参数/)
-  assert.equal(SEARCH_LABEL, '搜索应用或插件')
+  assert.equal(SEARCH_LABEL, '搜索应用')
 })

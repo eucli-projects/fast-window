@@ -12,34 +12,19 @@ use crate::app_autostart::schedule_registered_app_auto_start;
 use crate::app_lifecycle::AppLifecycleManager;
 use crate::app_shortcuts::{refresh_registered_app_shortcuts, RegisteredAppShortcutState};
 use crate::app_store_tasks::StoreTaskManager;
-use crate::browser_stack::{
-    browser_stack_bar_height_px, browser_stack_hide, browser_stack_hide_to_main,
-    browser_stack_is_closing, browser_stack_is_focused, browser_stack_is_pinned,
-    browser_stack_should_suppress_hide,
-};
-use crate::clipboard_watch::ClipboardWatchManagerState;
 use crate::host_lifecycle::{host_shutdown_in_progress, request_host_shutdown, HostLifecycleState};
-use crate::http_api::HttpStreamManagerState;
-use crate::plugin_assets::plugin_asset_protocol_response;
-use crate::process_runtime::ProcessManagerState;
-use crate::sqlite_gateway::SqliteConnManager;
-use crate::tasks::TaskManagerState;
+use crate::migrations;
 use crate::wallpaper::{read_wallpaper_config, resolve_wallpaper_item};
 use crate::windowing::{
-    load_browser_window_bounds_from_config, load_main_window_bounds_from_config,
-    persist_main_window_bounds, restore_bounds_or_center, save_bounds_if_valid,
-    save_browser_stack_bounds_if_valid, schedule_persist_browser_window_bounds,
-    schedule_persist_main_window_bounds, BrowserWindowState, MainWindowFocusMode, WindowState,
+    load_main_window_bounds_from_config, persist_main_window_bounds, restore_bounds_or_center,
+    save_bounds_if_valid, schedule_persist_main_window_bounds, MainWindowFocusMode, WindowState,
 };
 use crate::{
-    app_data_dir, apply_bottom_rounded_corners, browser_ui_set_mode,
-    handle_main_window_mode_shortcut, handle_wake_shortcut, image_mime_by_ext,
+    app_data_dir, handle_main_window_mode_shortcut, handle_wake_shortcut, image_mime_by_ext,
     load_auto_start_pref, load_main_window_focus_mode_pref, load_main_window_mode_shortcut,
-    load_wake_shortcut, migrate_legacy_plugin_store_files, query_get_param, safe_relative_path,
-    show_main_window, MainWindowModeShortcutState, WakeShortcutState, APP_STORAGE_ID,
-    AUTO_START_REG_VALUE, BROWSER_BAR_HEIGHT, BROWSER_BAR_WINDOW_LABEL, BROWSER_WINDOW_LABEL,
+    load_wake_shortcut, query_get_param, safe_relative_path, show_main_window,
+    MainWindowModeShortcutState, WakeShortcutState, APP_STORAGE_ID, AUTO_START_REG_VALUE,
 };
-use crate::{migrations, wake_logic};
 
 #[cfg(target_os = "windows")]
 use crate::auto_start;
@@ -99,9 +84,6 @@ fn build_host_tray(
 
 pub(crate) fn builder_base() -> tauri::Builder<tauri::Wry> {
     tauri::Builder::default()
-        .register_uri_scheme_protocol("plugin", |ctx, request| {
-            plugin_asset_protocol_response(ctx.app_handle(), request.uri())
-        })
         .register_uri_scheme_protocol("wallpaper", |ctx, request| {
             let app = ctx.app_handle();
             let cfg = match read_wallpaper_config(app) {
@@ -178,7 +160,6 @@ pub(crate) fn builder_base() -> tauri::Builder<tauri::Wry> {
         })
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_store::Builder::new().build())
 }
 
 /// 用配置里的 main 窗口定义创建主窗口，并按窗口附加便携 WebView2 数据目录。
@@ -210,17 +191,11 @@ pub(crate) fn builder_tail(builder: tauri::Builder<tauri::Wry>) -> tauri::Builde
                 .map_err(std::io::Error::other)?;
 
             app.manage(WindowState::default());
-            app.manage(Arc::new(TaskManagerState::default()));
-            app.manage(Arc::new(ClipboardWatchManagerState::default()));
-            app.manage(Arc::new(HttpStreamManagerState::default()));
-            app.manage(Arc::new(SqliteConnManager::default()));
-            app.manage(Arc::new(ProcessManagerState::default()));
             app.manage(Arc::new(AppLifecycleManager::default()));
             app.manage(Arc::new(StoreTaskManager::default()));
             app.manage(Arc::new(HostLifecycleState::default()));
             app.manage(Arc::new(crate::cli_control::ControlServerManager::default()));
             app.manage(RegisteredAppShortcutState::default());
-            app.manage(BrowserWindowState::default());
 
             let lifecycle = app.state::<Arc<AppLifecycleManager>>().inner().clone();
             crate::service_platform::start_host_service_server(
@@ -259,11 +234,6 @@ pub(crate) fn builder_tail(builder: tauri::Builder<tauri::Wry>) -> tauri::Builde
                 }
             }
 
-            // store legacy 还原：历史上插件用 `plugins/<id>.json` 落盘到 data/plugins/；
-            // 现在收敛到 data/<pluginId>/ 下。由于 tauri-plugin-store 会静默忽略 load 错误，
-            // 若不提前还原，插件可能初始化默认数据并覆盖用户的旧数据文件。
-            let _ = migrate_legacy_plugin_store_files(app.handle());
-
             // 主窗口尺寸/位置：从配置恢复（跨重启记住）
             if let Some(saved) = load_main_window_bounds_from_config(app.handle()) {
                 let state = app.state::<WindowState>();
@@ -275,15 +245,7 @@ pub(crate) fn builder_tail(builder: tauri::Builder<tauri::Wry>) -> tauri::Builde
                 }
             }
 
-            // 浏览窗口尺寸/位置：从配置预载（真正恢复发生在首次打开“浏览栈”时）
-            if let Some(saved) = load_browser_window_bounds_from_config(app.handle()) {
-                let state = app.state::<BrowserWindowState>();
-                if let Ok(mut g) = state.last_bounds.lock() {
-                    *g = Some(saved);
-                };
-            }
-
-            // 宿主私有 KV 迁移：插件数据由插件自行调用 storage.migrate 处理。
+            // 宿主私有 KV 迁移
             let _ = migrations::migrate_plugin_storage(app.handle(), APP_STORAGE_ID);
 
             // 宿主定期更新检查调度器：由 Rust 后台按配置间隔触发事件，不受 WebView 隐藏节流影响。
@@ -296,9 +258,6 @@ pub(crate) fn builder_tail(builder: tauri::Builder<tauri::Wry>) -> tauri::Builde
             );
             app.manage(update_scheduler.clone());
             update_scheduler.spawn_on(app.handle().clone());
-
-            // Release：把 MSI 随包的内置插件“种子”拷到可写的插件目录（仅拷缺失项，不覆盖用户已有插件）。
-            // Release/MSI：不再做任何随包插件初始化（纯净宿主）。
 
             let (wake_shortcut, wake_shortcut_text) = load_wake_shortcut(app.handle());
             app.manage(WakeShortcutState {
@@ -313,8 +272,6 @@ pub(crate) fn builder_tail(builder: tauri::Builder<tauri::Wry>) -> tauri::Builde
             });
 
             if let Some(instance) = crate::launch_config::current().instance() {
-                // 隔离实例只创建带实例标识的独立托盘；不改自启注册表、不抢全局热键、
-                // 不触发已注册应用自启、不主动弹窗，保证与正式版宿主互不干扰。
                 let _tray = build_host_tray(
                     app,
                     &format!("显示窗口 ({instance})"),
@@ -327,22 +284,17 @@ pub(crate) fn builder_tail(builder: tauri::Builder<tauri::Wry>) -> tauri::Builde
                 return Ok(());
             }
 
-            // 仅当配置文件显式设置过 autoStart 时，才同步到系统自启（避免默认行为影响用户空间）。
             #[cfg(target_os = "windows")]
             {
                 if let Some(pref) = load_auto_start_pref(app.handle()) {
                     let _ = auto_start::set_enabled(AUTO_START_REG_VALUE, pref);
                 } else {
-                    // 兼容历史遗留：用户可能在开发版开过自启（Run 项指向 target\\debug）。
-                    // 这里不“开启”自启，只在它已存在时把路径修正到当前 exe。
                     let _ = auto_start::ensure_enabled_points_to_current_exe(AUTO_START_REG_VALUE);
                 }
             }
 
-            // 创建系统托盘
             let _tray = build_host_tray(app, "显示窗口", "退出", None)?;
 
-            // 注册全局快捷键（默认：Ctrl+Alt+Space，可在 data/app.json 的 wakeShortcut 配置）
             if let Err(e) =
                 app.global_shortcut()
                     .on_shortcut(wake_shortcut, move |app, _shortcut, event| {
@@ -380,125 +332,7 @@ pub(crate) fn builder_tail(builder: tauri::Builder<tauri::Wry>) -> tauri::Builde
 
             Ok(())
         })
-        // 监听窗口事件：失焦时隐藏
         .on_window_event(|window, event| {
-            // 仅 main 窗口需要“失焦自动隐藏/拦截关闭”；其它窗口按普通窗口行为处理。
-            if window.label() == BROWSER_BAR_WINDOW_LABEL {
-                let app = window.app_handle();
-                if let WindowEvent::Moved(_) = event {
-                    if let (Some(bar), Some(content)) = (
-                        app.get_webview_window(BROWSER_BAR_WINDOW_LABEL),
-                        app.get_webview_window(BROWSER_WINDOW_LABEL),
-                    ) {
-                        let bar_pos = bar.outer_position().ok();
-                        let bar_h = bar
-                            .inner_size()
-                            .ok()
-                            .map(|s| s.height)
-                            .unwrap_or(BROWSER_BAR_HEIGHT.round().max(1.0) as u32);
-                        if let Some(p) = bar_pos {
-                            let desired = tauri::PhysicalPosition::new(p.x, p.y + bar_h as i32);
-                            let cur = content.outer_position().ok();
-                            if cur != Some(desired) {
-                                let _ = content.set_position(desired);
-                            }
-                        }
-                    }
-                    save_browser_stack_bounds_if_valid(app);
-                    schedule_persist_browser_window_bounds(app);
-                }
-                if let WindowEvent::CloseRequested { api, .. } = event {
-                    if browser_stack_is_closing(app) {
-                        return;
-                    }
-                    api.prevent_close();
-                    browser_stack_hide_to_main(app);
-                }
-                if let WindowEvent::Focused(focused) = event {
-                    if !focused {
-                        let app = app.clone();
-                        tauri::async_runtime::spawn(async move {
-                            tokio::time::sleep(Duration::from_millis(120)).await;
-                            if browser_stack_is_pinned(&app) {
-                                return;
-                            }
-                            if browser_stack_is_focused(&app) {
-                                return;
-                            }
-                            if browser_stack_should_suppress_hide(&app) {
-                                return;
-                            }
-                            browser_stack_hide(&app);
-                        });
-                    }
-                }
-                return;
-            }
-            if window.label() == BROWSER_WINDOW_LABEL {
-                let app = window.app_handle();
-                if let WindowEvent::Moved(_) = event {
-                    if let (Some(bar), Some(content)) = (
-                        app.get_webview_window(BROWSER_BAR_WINDOW_LABEL),
-                        app.get_webview_window(BROWSER_WINDOW_LABEL),
-                    ) {
-                        let content_pos = content.outer_position().ok();
-                        let bar_h = browser_stack_bar_height_px(&bar);
-                        if let Some(p) = content_pos {
-                            let desired = tauri::PhysicalPosition::new(p.x, p.y - bar_h as i32);
-                            let cur = bar.outer_position().ok();
-                            if cur != Some(desired) {
-                                let _ = bar.set_position(desired);
-                            }
-                        }
-                    }
-                    save_browser_stack_bounds_if_valid(app);
-                    schedule_persist_browser_window_bounds(app);
-                }
-                if let WindowEvent::Resized(_) = event {
-                    if let (Some(bar), Some(content)) = (
-                        app.get_webview_window(BROWSER_BAR_WINDOW_LABEL),
-                        app.get_webview_window(BROWSER_WINDOW_LABEL),
-                    ) {
-                        let bar_h = browser_stack_bar_height_px(&bar);
-                        let content_w = content.inner_size().ok().map(|s| s.width).unwrap_or(0);
-                        if content_w > 0 {
-                            let cur_w = bar.inner_size().ok().map(|s| s.width).unwrap_or(0);
-                            if cur_w != content_w {
-                                let _ = bar.set_size(tauri::PhysicalSize::new(content_w, bar_h));
-                            }
-                        }
-                        apply_bottom_rounded_corners(&content, 16.0);
-                    }
-                    save_browser_stack_bounds_if_valid(app);
-                    schedule_persist_browser_window_bounds(app);
-                }
-                if let WindowEvent::CloseRequested { api, .. } = event {
-                    if browser_stack_is_closing(app) {
-                        return;
-                    }
-                    api.prevent_close();
-                    browser_stack_hide_to_main(app);
-                }
-                if let WindowEvent::Focused(focused) = event {
-                    if !focused {
-                        let app = app.clone();
-                        tauri::async_runtime::spawn(async move {
-                            tokio::time::sleep(Duration::from_millis(120)).await;
-                            if browser_stack_is_pinned(&app) {
-                                return;
-                            }
-                            if browser_stack_is_focused(&app) {
-                                return;
-                            }
-                            if browser_stack_should_suppress_hide(&app) {
-                                return;
-                            }
-                            browser_stack_hide(&app);
-                        });
-                    }
-                }
-                return;
-            }
             if window.label() != "main" {
                 return;
             }
@@ -514,7 +348,6 @@ pub(crate) fn builder_tail(builder: tauri::Builder<tauri::Wry>) -> tauri::Builde
                 persist_main_window_bounds(&app, &state);
                 let _ = window.set_position(tauri::PhysicalPosition::new(-10000, -10000));
                 let _ = window.hide();
-                browser_ui_set_mode(&app, wake_logic::UiMode::Hidden);
                 return;
             }
             if let WindowEvent::Moved(_) = event {
@@ -531,7 +364,6 @@ pub(crate) fn builder_tail(builder: tauri::Builder<tauri::Wry>) -> tauri::Builde
             }
             if let WindowEvent::Focused(focused) = event {
                 if !focused {
-                    // 失焦后延迟一点再隐藏：避免拖拽/系统瞬时失焦导致窗口“闪退”式消失
                     let window = window.clone();
                     let app = window.app_handle().clone();
                     let state = app.state::<WindowState>();
@@ -546,10 +378,8 @@ pub(crate) fn builder_tail(builder: tauri::Builder<tauri::Wry>) -> tauri::Builde
                         if window.is_focused().unwrap_or(false) {
                             return;
                         }
-                        // 先移到屏幕外再隐藏，避免系统动画
                         let _ = window.set_position(tauri::PhysicalPosition::new(-10000, -10000));
                         let _ = window.hide();
-                        browser_ui_set_mode(&app, wake_logic::UiMode::Hidden);
                     });
                 }
             }
