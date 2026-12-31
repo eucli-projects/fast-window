@@ -18,7 +18,7 @@
 ## 二、原生 CDP 与宿主会话支撑（纯 Node ESM）
 
 - `node-cdp/`：`paths.mjs`、`ports.mjs`、`sentinel.mjs`、`git-guard.mjs`、`process.mjs`、`session.mjs`、`cdp.mjs`、`index.mjs`；
-- `host-harness/`：`cdp.mjs`、`host-binary.mjs`、`process-probe.mjs`、`runtime.mjs`（宿主二进制按需构建、原生 CDP 驱动、进程树/Win32 顶层可见窗口探测与证据落盘）。
+- `host-harness/`：`build-host-debug.mjs`、`cdp.mjs`、`host-binary.mjs`、`process-probe.mjs`、`runtime.mjs`（宿主二进制统一预构建与按需构建、原生 CDP 驱动、进程树/Win32 顶层可见窗口探测与证据落盘）。
 
 ## 自测
 

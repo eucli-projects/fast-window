@@ -538,7 +538,18 @@ export async function launchHeadlessBrowser({ executablePath, profileDir, extraA
             child.kill('SIGKILL')
           }
         }
-        await Promise.race([exitedPromise, sleep(5_000)])
+        let timer = null
+        try {
+          await Promise.race([
+            exitedPromise,
+            new Promise(resolve => {
+              timer = setTimeout(resolve, 5_000)
+              timer.unref?.()
+            }),
+          ])
+        } finally {
+          if (timer) clearTimeout(timer)
+        }
       },
     }
   } catch (error) {

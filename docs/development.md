@@ -125,7 +125,7 @@ node scripts/bump-host-version.mjs --bump patch
 
 仓库通过 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 在 GitHub Actions `windows-latest` 上运行薄外壳云端验证（统一经 `go -C .dev-tools run ./cmd/run-actions --root ..` 调度）：
 
-- **云端自动执行**：`verify-static` → `verify-unit` → `verify-instances-local`（直接调用本机底层入口以避免触发 `ci-route` 防递归守卫）→ `node scripts/build-host-msi.mjs --keep-version`（宿主 Windows MSI 安装包构建，并上传 14 天构建产物 `fast-window-host-msi-windows`）→ `cargo build --release --manifest-path fastwindow-cli/Cargo.toml`（`fwin` CLI 发布态构建验证）。同时由独立轻量工作流 [`.github/workflows/doc-check.yml`](../.github/workflows/doc-check.yml) 调用 `eucli-doc-manager` 共享可复用工作流在十余秒内完成严格文档体检（纯 `**/*.md` 文档变更自动跳过重型 `ci.yml`）。
+- **云端自动执行**：拆分为 4 条并行的 `windows-latest` 作业同时开跑——① 非 Rust 静态检查、单测与无头浏览器界面实测（`verify-static-nonrust` → `verify-unit-nonrust` → 并行 `verify-base-instances` + `verify-ui-fast`）；② Rust Clippy 与双 crate 单测（`--rust-only` + `--rust-test`）；③ 宿主真机实例验证（`verify-host-instances`，单次预构建 debug 二进制后有界并发运行 4 项实机验收）；④ 宿主 Windows MSI 安装包与 `fwin` CLI 发布态构建（上传 14 天构建产物 `fast-window-host-msi-windows`）。同时由独立轻量工作流 [`.github/workflows/doc-check.yml`](../.github/workflows/doc-check.yml) 调用 `eucli-doc-manager` 共享可复用工作流在十余秒内完成严格文档体检（纯 `**/*.md` 文档变更自动跳过重型 `ci.yml`）。
 - **本地交互式调试**：需要人工目测或 AI 交互式控制多实例时，可直接传 `--instance` / `--data-dir` / `--dev-console-port` / `--cdp-port`（或同名 `FAST_WINDOW_*` 环境变量）就地拉起隔离实例，与云端验证共用同一套参数化自隔离机制。
 
 推荐日常协作流程：

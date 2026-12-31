@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { pathToFileURL } from 'node:url'
 import { KEY_MAP, parseHasTextSelector } from '../cdp.mjs'
 import { assertWorkspaceClean, captureWorkspaceSnapshot } from '../git-guard.mjs'
 import { canonicalPath, isWithin, samePath } from '../paths.mjs'
 import { isPortListening, occupyLoopbackPort, reserveLoopbackPorts, waitForPortClosed } from '../ports.mjs'
 import { assertSentinelClean, buildIsolatedEnv, createSentinelHome } from '../sentinel.mjs'
 import { createSession } from '../session.mjs'
+import { parseArgs as parseBuildHostDebugArgs } from '../../host-harness/build-host-debug.mjs'
 
 test('paths: canonicalPath handles non-existent children and isWithin / samePath work', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'localinst-paths-'))
@@ -150,4 +153,56 @@ test('cdp: parseHasTextSelector and KEY_MAP handle expected selectors and keys',
   })
   assert.equal(KEY_MAP.ArrowRight.windowsVirtualKeyCode, 39)
   assert.equal(KEY_MAP.Escape.windowsVirtualKeyCode, 27)
+})
+
+test('process.stop: exits immediately without keeping a dangling event-loop timer alive', () => {
+  const processModuleUrl = pathToFileURL(
+    path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', 'process.mjs'),
+  ).href
+  const probeScript = [
+    `import { spawnManagedProcess } from ${JSON.stringify(processModuleUrl)}`,
+    `const proc = spawnManagedProcess(process.execPath, ['-e', 'setInterval(() => {}, 60000)'])`,
+    `await proc.stop({ timeoutMs: 30000 })`,
+  ].join('\n')
+
+  const startedAt = Date.now()
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', probeScript], {
+    encoding: 'utf8',
+    timeout: 20_000,
+    windowsHide: true,
+  })
+  const elapsedMs = Date.now() - startedAt
+  assert.equal(result.error, undefined)
+  assert.equal(result.status, 0, `probe stderr: ${result.stderr}`)
+  assert.ok(
+    elapsedMs < 15_000,
+    `proc.stop() 后残留未取消的 30s 定时器拖住 Node 事件循环：实际耗时 ${elapsedMs}ms（预期 < 15000ms）`,
+  )
+})
+
+test('git-guard: handles concurrent snapshots cleanly without index lock contention', async () => {
+  const repoRoot = path.resolve(
+    path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')),
+    '..',
+    '..',
+    '..',
+    '..',
+  )
+  const snapshots = await Promise.all(
+    Array.from({ length: 6 }, () =>
+      Promise.resolve().then(() =>
+        captureWorkspaceSnapshot(repoRoot, { forbiddenDirs: ['__localinst_nonexistent_dir__'] }),
+      ),
+    ),
+  )
+  for (const snap of snapshots) {
+    assert.doesNotThrow(() => assertWorkspaceClean(snap, repoRoot, 'concurrent-check'))
+  }
+})
+
+test('build-host-debug: parseArgs accepts help and rejects unknown flags', () => {
+  assert.deepEqual(parseBuildHostDebugArgs([]), { help: false })
+  assert.deepEqual(parseBuildHostDebugArgs(['-h']), { help: true })
+  assert.deepEqual(parseBuildHostDebugArgs(['--help']), { help: true })
+  assert.throws(() => parseBuildHostDebugArgs(['--bad-flag']), /未知参数/)
 })

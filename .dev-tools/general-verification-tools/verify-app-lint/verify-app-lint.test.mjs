@@ -13,11 +13,16 @@ import {
   snapshotSchemas,
 } from './run.mjs'
 
-test('verify-app-lint: parseArgs handles defaults, flags, and rejects unknown flags', () => {
-  assert.deepEqual(parseArgs([]), { rustTest: false, help: false })
-  assert.deepEqual(parseArgs(['--rust-test']), { rustTest: true, help: false })
-  assert.deepEqual(parseArgs(['-h']), { rustTest: false, help: true })
-  assert.deepEqual(parseArgs(['--help']), { rustTest: false, help: true })
+test('verify-app-lint: parseArgs handles defaults, scope flags, and rejects conflicts or unknown flags', () => {
+  assert.deepEqual(parseArgs([]), { rustTest: false, frontendOnly: false, rustOnly: false, help: false })
+  assert.deepEqual(parseArgs(['--rust-test']), { rustTest: true, frontendOnly: false, rustOnly: false, help: false })
+  assert.deepEqual(parseArgs(['--frontend-only']), { rustTest: false, frontendOnly: true, rustOnly: false, help: false })
+  assert.deepEqual(parseArgs(['--rust-only']), { rustTest: false, frontendOnly: false, rustOnly: true, help: false })
+  assert.deepEqual(parseArgs(['-h']), { rustTest: false, frontendOnly: false, rustOnly: false, help: true })
+  assert.deepEqual(parseArgs(['--help']), { rustTest: false, frontendOnly: false, rustOnly: false, help: true })
+  assert.throws(() => parseArgs(['--frontend-only', '--rust-only']), /不能同时/)
+  assert.throws(() => parseArgs(['--frontend-only', '--rust-test']), /不能同时/)
+  assert.throws(() => parseArgs(['--rust-only', '--rust-test']), /不能同时/)
   assert.throws(() => parseArgs(['--unknown']), /未知参数/)
 })
 

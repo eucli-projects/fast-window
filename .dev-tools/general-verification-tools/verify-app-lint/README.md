@@ -8,6 +8,8 @@
 
 ```text
 node .dev-tools/general-verification-tools/verify-app-lint/run.mjs
+node .dev-tools/general-verification-tools/verify-app-lint/run.mjs --frontend-only
+node .dev-tools/general-verification-tools/verify-app-lint/run.mjs --rust-only
 node .dev-tools/general-verification-tools/verify-app-lint/run.mjs --rust-test
 ```
 
@@ -18,7 +20,11 @@ node .dev-tools/general-verification-tools/verify-app-lint/run.mjs --rust-test
 3. `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`
 4. `cargo clippy --manifest-path fastwindow-cli/Cargo.toml --all-targets -- -D warnings`
 
-`--rust-test` 跳过静态检查，仅执行 `cargo test --manifest-path src-tauri/Cargo.toml` 与 `cargo test --manifest-path fastwindow-cli/Cargo.toml`。
+可用互斥模式按栈拆分执行（便于云端 CI 并行分流）：
+
+- `--frontend-only`：仅执行 `tsc --noEmit` 与 `eslint .`；
+- `--rust-only`：仅执行双 Rust crate 的 `cargo clippy --all-targets -- -D warnings`；
+- `--rust-test`：跳过静态检查，仅执行 `cargo test --manifest-path src-tauri/Cargo.toml` 与 `cargo test --manifest-path fastwindow-cli/Cargo.toml`。
 
 ## 零工作区污染保护
 

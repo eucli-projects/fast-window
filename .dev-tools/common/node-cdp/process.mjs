@@ -111,15 +111,33 @@ export function spawnManagedProcess(command, args, { cwd, env, logFile, maxBuffe
           } catch {
             // Process may have already exited.
           }
-          const graceful = await Promise.race([exitPromise, delay(Math.min(2_000, timeoutMs)).then(() => null)])
+          const gracefulAc = new AbortController()
+          let graceful = null
+          try {
+            graceful = await Promise.race([
+              exitPromise,
+              delay(Math.min(2_000, timeoutMs), undefined, { ref: false, signal: gracefulAc.signal })
+                .then(() => null)
+                .catch(() => null),
+            ])
+          } finally {
+            gracefulAc.abort()
+          }
           if (graceful !== null) return graceful
           terminateProcessTree(child.pid)
         }
       }
-      return await Promise.race([
-        exitPromise,
-        delay(timeoutMs).then(() => exitInfo ?? { code: null, signal: 'TIMEOUT', error: null }),
-      ])
+      const stopAc = new AbortController()
+      try {
+        return await Promise.race([
+          exitPromise,
+          delay(timeoutMs, undefined, { ref: false, signal: stopAc.signal })
+            .then(() => exitInfo ?? { code: null, signal: 'TIMEOUT', error: null })
+            .catch(() => exitInfo ?? { code: null, signal: 'ABORTED', error: null }),
+        ])
+      } finally {
+        stopAc.abort()
+      }
     },
   }
 }

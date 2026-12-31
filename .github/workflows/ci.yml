@@ -21,8 +21,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify-and-package:
-    name: Verify & Package (Windows)
+  static-and-frontend:
+    name: Static, Unit & UI E2E (Windows)
     runs-on: windows-latest
 
     steps:
@@ -46,18 +46,13 @@ jobs:
           go-version-file: .dev-tools/go.mod
           cache: false
 
-      - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Cache Go build cache
+        uses: actions/cache@v4
         with:
-          components: clippy
-
-      - name: Cache Cargo artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: rust-host
-          workspaces: |
-            src-tauri
-            fastwindow-cli
+          path: ${{ runner.temp }}\go-build-cache
+          key: ${{ runner.os }}-go-build-${{ hashFiles('.dev-tools/go.mod', '.dev-tools/**/*.go') }}
+          restore-keys: |
+            ${{ runner.os }}-go-build-
 
       - name: Install golangci-lint
         uses: golangci/golangci-lint-action@v9
@@ -112,15 +107,133 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Static checks (verify-static)
-        run: go -C .dev-tools run ./cmd/run-actions --root .. verify-static
+      - name: Static checks (non-Rust)
+        env:
+          GOCACHE: ${{ runner.temp }}\go-build-cache
+        run: go -C .dev-tools run ./cmd/run-actions --root .. verify-static-nonrust
 
-      - name: Unit & property tests (verify-unit)
-        run: go -C .dev-tools run ./cmd/run-actions --root .. verify-unit
+      - name: Unit & property tests (non-Rust)
+        env:
+          GOCACHE: ${{ runner.temp }}\go-build-cache
+        run: go -C .dev-tools run ./cmd/run-actions --root .. verify-unit-nonrust
+
+      - name: Base & headless UI verification
+        env:
+          GOCACHE: ${{ runner.temp }}\go-build-cache
+        run: go -C .dev-tools run ./cmd/run-actions --root .. --parallel verify-base-instances verify-ui-fast
+
+  rust-checks-and-tests:
+    name: Rust Clippy & Tests (Windows)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo artifacts (check/test)
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust-host-check
+          workspaces: |
+            src-tauri
+            fastwindow-cli
+
+      - name: Rust Clippy (src-tauri & fastwindow-cli)
+        run: node .dev-tools/general-verification-tools/verify-app-lint/run.mjs --rust-only
+
+      - name: Rust unit & property tests
+        run: node .dev-tools/general-verification-tools/verify-app-lint/run.mjs --rust-test
+
+  windows-real-instances:
+    name: Host Real-Instance Verification (Windows)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: .dev-tools/go.mod
+          cache: false
+
+      - name: Cache Go build cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\go-build-cache
+          key: ${{ runner.os }}-go-build-${{ hashFiles('.dev-tools/go.mod', '.dev-tools/**/*.go') }}
+          restore-keys: |
+            ${{ runner.os }}-go-build-
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts (debug binaries)
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust-host-dev
+          workspaces: |
+            src-tauri
+            fastwindow-cli
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
 
       - name: Real-instance verification (Windows)
-        if: runner.os == 'Windows'
-        run: go -C .dev-tools run ./cmd/run-actions --root .. verify-instances-local
+        env:
+          GOCACHE: ${{ runner.temp }}\go-build-cache
+        run: go -C .dev-tools run ./cmd/run-actions --root .. verify-host-instances
+
+  package-windows:
+    name: Package Host MSI & CLI (Windows)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts (release)
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: rust-host-release
+          workspaces: |
+            src-tauri
+            fastwindow-cli
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
 
       - name: Build host Windows MSI installer
         run: node scripts/build-host-msi.mjs --keep-version

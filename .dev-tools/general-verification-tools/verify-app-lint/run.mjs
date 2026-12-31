@@ -48,8 +48,10 @@ const FRONTEND_INDEX_PLACEHOLDER = [
 const USAGE = `用法：node run.mjs [选项]
 
 选项：
-  --rust-test  跳过静态检查，仅执行 src-tauri 与 fastwindow-cli 的 cargo test
-  -h, --help   显示本帮助
+  --frontend-only  仅执行前端静态检查（tsc --noEmit 与 eslint .）
+  --rust-only      仅执行双 Rust crate 的 cargo clippy 静态检查
+  --rust-test      跳过静态检查，仅执行 src-tauri 与 fastwindow-cli 的 cargo test
+  -h, --help       显示本帮助
 
 默认模式依次执行 4 项静态检查：
   1. pnpm exec tsc --noEmit
@@ -86,10 +88,18 @@ function isFile(candidate) {
  * 解析命令行参数；纯函数，不做文件系统访问。
  */
 export function parseArgs(argv) {
-  const options = { rustTest: false, help: false }
+  const options = { rustTest: false, frontendOnly: false, rustOnly: false, help: false }
   for (const token of argv) {
     if (token === '--rust-test') {
       options.rustTest = true
+      continue
+    }
+    if (token === '--frontend-only') {
+      options.frontendOnly = true
+      continue
+    }
+    if (token === '--rust-only') {
+      options.rustOnly = true
       continue
     }
     if (token === '-h' || token === '--help') {
@@ -97,6 +107,10 @@ export function parseArgs(argv) {
       continue
     }
     throw new ToolError(`未知参数：${token}`)
+  }
+  const activeModes = [options.rustTest, options.frontendOnly, options.rustOnly].filter(Boolean).length
+  if (activeModes > 1) {
+    throw new ToolError('--frontend-only、--rust-only 与 --rust-test 互斥，不能同时指定')
   }
   return options
 }
@@ -288,14 +302,14 @@ export function runCargo(root, crate, subcommand, extraArgs) {
   }
 }
 
-function buildSteps(root, rustTest) {
-  if (rustTest) {
+function buildSteps(root, options) {
+  if (options.rustTest) {
     return RUST_CRATES.map(crate => ({
       name: `rust-test:${crate}`,
       action: () => runCargo(root, crate, 'test', []),
     }))
   }
-  return [
+  const frontendSteps = [
     {
       name: 'typecheck',
       action: () => runCommand('tsc --noEmit', 'pnpm', ['exec', 'tsc', '--noEmit'], { cwd: root }),
@@ -304,11 +318,14 @@ function buildSteps(root, rustTest) {
       name: 'eslint',
       action: () => runCommand('eslint .', 'pnpm', ['exec', 'eslint', '.'], { cwd: root }),
     },
-    ...RUST_CRATES.map(crate => ({
-      name: `clippy:${crate}`,
-      action: () => runCargo(root, crate, 'clippy', ['--all-targets', '--', '-D', 'warnings']),
-    })),
   ]
+  const rustClippySteps = RUST_CRATES.map(crate => ({
+    name: `clippy:${crate}`,
+    action: () => runCargo(root, crate, 'clippy', ['--all-targets', '--', '-D', 'warnings']),
+  }))
+  if (options.frontendOnly) return frontendSteps
+  if (options.rustOnly) return rustClippySteps
+  return [...frontendSteps, ...rustClippySteps]
 }
 
 function main() {
@@ -330,7 +347,7 @@ function main() {
   try {
     const root = assertRepoRoot(DEFAULT_ROOT)
     log(`仓库根：${root}`)
-    const steps = buildSteps(root, options.rustTest)
+    const steps = buildSteps(root, options)
     let passed = 0
     for (const step of steps) {
       try {

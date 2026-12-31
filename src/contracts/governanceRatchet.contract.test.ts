@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ESLint, type Linter } from 'eslint'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import manifest from './governanceRatchet.json'
 import {
   formatTauriImportSites,
@@ -104,6 +104,12 @@ describe('治理棘轮清单', () => {
 })
 
 describe('ESLint 红灯负向反证', () => {
+  // 在 beforeAll 中通过一次空载 lintText 预热 eslint.config.mjs 与 TypeScript 类型服务，
+  // 将一次性冷启动耗时与单条断言解耦，避免高并发 Windows 节点首测撞上 5s 默认超时。
+  beforeAll(async () => {
+    await lintProbe('src/contracts/governanceProbe.ts', 'export const governanceWarmup = 1\n')
+  }, 30_000)
+
   it('新文件导入并调用 useEffect 会被拦截且给出根因指引', async () => {
     const messages = await lintProbe(
       'src/contracts/governanceProbe.ts',
