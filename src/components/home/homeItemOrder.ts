@@ -18,11 +18,12 @@ export function applyHomeItemOrder(
   items: readonly HomeListItem[],
   orderIds: readonly string[],
 ): HomeListItem[] {
-  if (!orderIds.length || items.length <= 1) return items as HomeListItem[]
+  const normalizedOrder = normalizeHomeItemOrder(orderIds)
+  if (!normalizedOrder.length || items.length <= 1) return items as HomeListItem[]
 
   const byId = new Map(items.map(item => [item.id, item]))
   const ordered: HomeListItem[] = []
-  for (const id of orderIds) {
+  for (const id of normalizedOrder) {
     const hit = byId.get(id)
     if (!hit) continue
     ordered.push(hit)

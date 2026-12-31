@@ -178,7 +178,7 @@ export default function TitleBar(props: TitleBarProps) {
         </Box>
       ) : null}
 
-      {!onBack && hostUpdateVersion && onOpenHostUpdate && onDismissHostUpdate ? (
+      {!onBack && !reorderMode && hostUpdateVersion && onOpenHostUpdate && onDismissHostUpdate ? (
         <HostUpdateTitleBadge
           version={hostUpdateVersion}
           onOpen={onOpenHostUpdate}

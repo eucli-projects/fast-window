@@ -327,6 +327,69 @@ export async function countBySelector(connection, selector) {
   return Number(await evaluate(connection, `document.querySelectorAll(${JSON.stringify(selector)}).length`))
 }
 
+/** 通过原生 CDP 鼠标事件执行真实拖拽（触发可信 pointer/mouse 事件，验证 Muuri 等真实拖拽交互）。 */
+export async function dragBetweenSelectors(
+  connection,
+  sourceSelector,
+  targetSelector,
+  { steps = 12, stepDelayMs = 25, offsetY = 12 } = {},
+) {
+  const coords = await evaluate(connection, `(() => {
+    const src = document.querySelector(${JSON.stringify(sourceSelector)})
+    const dst = document.querySelector(${JSON.stringify(targetSelector)})
+    if (!src || !dst) return null
+    const sr = src.getBoundingClientRect()
+    const dr = dst.getBoundingClientRect()
+    if (sr.width === 0 || sr.height === 0 || dr.width === 0 || dr.height === 0) return null
+    return {
+      x1: sr.left + sr.width / 2,
+      y1: sr.top + sr.height / 2,
+      x2: dr.left + dr.width / 2,
+      y2: dr.top + dr.height / 2 + ${Number(offsetY)},
+    }
+  })()`)
+  if (!coords) {
+    throw new CdpError(`拖拽目标未就绪或不可见：${sourceSelector} -> ${targetSelector}`)
+  }
+  await connection.send('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: coords.x1,
+    y: coords.y1,
+    button: 'none',
+    buttons: 0,
+  })
+  await connection.send('Input.dispatchMouseEvent', {
+    type: 'mousePressed',
+    x: coords.x1,
+    y: coords.y1,
+    button: 'left',
+    buttons: 1,
+    clickCount: 1,
+  })
+  for (let i = 1; i <= steps; i += 1) {
+    const ratio = i / steps
+    await connection.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: coords.x1 + (coords.x2 - coords.x1) * ratio,
+      y: coords.y1 + (coords.y2 - coords.y1) * ratio,
+      button: 'left',
+      buttons: 1,
+    })
+    await sleep(stepDelayMs)
+  }
+  // 等浏览器跑完两帧 rAF 与一次排序心跳，避免 --disable-gpu 环境下 mouseReleased 抢先取消最后一帧拖拽位移。
+  await evaluate(connection, 'new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))')
+  await sleep(50)
+  await connection.send('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    x: coords.x2,
+    y: coords.y2,
+    button: 'left',
+    buttons: 0,
+    clickCount: 1,
+  })
+}
+
 /**
  * 采集 console.error 与未捕获 pageerror。
  *

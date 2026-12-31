@@ -8,7 +8,7 @@
 //   3. 通用质量基线：@eslint/js 与 typescript-eslint 推荐集 + no-empty +
 //      no-unused-vars + max-depth + complexity。
 //
-// 历史排除（旧插件体系）与存量清单都从同一份棘轮清单读取，禁止在两处维护名单。
+// 存量豁免清单与排除项均从同一份棘轮清单读取，禁止在两处维护名单。
 // 清单只能缩小、基线只能下调；新增文件严格为 0。
 import fs from 'node:fs'
 import path from 'node:path'

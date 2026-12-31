@@ -241,6 +241,63 @@ pub(crate) fn image_mime_by_ext(path: &Path) -> &'static str {
 }
 
 #[cfg(test)]
+mod unit_tests {
+    use super::*;
+
+    #[test]
+    fn is_safe_id_allows_ascii_alnum_dash_underscore_only() {
+        assert!(is_safe_id("__app"));
+        assert!(is_safe_id("agent-deck_01"));
+        assert!(!is_safe_id(""));
+        assert!(!is_safe_id("../escape"));
+        assert!(!is_safe_id("bad space"));
+    }
+
+    #[test]
+    fn safe_relative_path_rejects_traversal_and_absolute_paths() {
+        assert!(safe_relative_path("wallpaper/bg.png").is_ok());
+        assert!(safe_relative_path("../secret.json").is_err());
+        assert!(safe_relative_path("/etc/passwd").is_err());
+    }
+
+    #[test]
+    fn query_get_param_decodes_percent_and_plus() {
+        let uri: tauri::http::Uri = "wallpaper://localhost/?path=foo%2Fbar+baz.png&rev=2"
+            .parse()
+            .expect("uri");
+        assert_eq!(
+            query_get_param(&uri, "path").as_deref(),
+            Some("foo/bar baz.png")
+        );
+        assert_eq!(query_get_param(&uri, "rev").as_deref(), Some("2"));
+        assert_eq!(query_get_param(&uri, "missing"), None);
+    }
+
+    #[test]
+    fn decode_base64_image_payload_handles_data_url_raw_and_errors() {
+        let (bytes, ext) =
+            decode_base64_image_payload("data:image/webp;base64,AQID").expect("webp data url");
+        assert_eq!(bytes, vec![1, 2, 3]);
+        assert_eq!(ext, "webp");
+
+        let (raw_bytes, raw_ext) = decode_base64_image_payload("AQID").expect("raw base64");
+        assert_eq!(raw_bytes, vec![1, 2, 3]);
+        assert_eq!(raw_ext, "png");
+
+        assert!(decode_base64_image_payload("   ").is_err());
+        assert!(decode_base64_image_payload("data:image/png;notbase64").is_err());
+    }
+
+    #[test]
+    fn image_mime_by_ext_maps_known_types_and_defaults_to_png() {
+        assert_eq!(image_mime_by_ext(Path::new("a.JPG")), "image/jpeg");
+        assert_eq!(image_mime_by_ext(Path::new("a.webp")), "image/webp");
+        assert_eq!(image_mime_by_ext(Path::new("a.gif")), "image/gif");
+        assert_eq!(image_mime_by_ext(Path::new("a.unknown")), "image/png");
+    }
+}
+
+#[cfg(test)]
 mod property_tests {
     use super::{is_http_url, is_https_url, normalize_zip_name, parse_sha256_hex_32, to_hex_lower};
     use proptest::prelude::*;

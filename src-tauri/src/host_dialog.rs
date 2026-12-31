@@ -4,14 +4,22 @@ use tauri::Manager;
 
 pub(crate) struct AlwaysOnTopGuard {
     window: Option<tauri::WebviewWindow>,
+    restore_always_on_top: bool,
 }
 
 impl AlwaysOnTopGuard {
     pub(crate) fn new(app: &tauri::AppHandle) -> Self {
-        let mut guard = Self { window: None };
+        let mut guard = Self {
+            window: None,
+            restore_always_on_top: false,
+        };
         if let Some(w) = app.get_webview_window("main") {
-            let _ = w.set_always_on_top(false);
-            guard.window = Some(w);
+            let was_on_top = w.is_always_on_top().unwrap_or(false);
+            if was_on_top {
+                let _ = w.set_always_on_top(false);
+                guard.restore_always_on_top = true;
+                guard.window = Some(w);
+            }
         }
         guard
     }
@@ -19,8 +27,10 @@ impl AlwaysOnTopGuard {
 
 impl Drop for AlwaysOnTopGuard {
     fn drop(&mut self) {
-        if let Some(w) = self.window.take() {
-            let _ = w.set_always_on_top(true);
+        if self.restore_always_on_top {
+            if let Some(w) = self.window.take() {
+                let _ = w.set_always_on_top(true);
+            }
         }
     }
 }

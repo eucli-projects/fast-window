@@ -16,7 +16,6 @@
     "src/App.tsx",
     "src/TitleBar.tsx",
     "src/apps/AppDetailDialog.tsx",
-    "src/apps/AppRegistrationPanel.tsx",
     "src/components/HostUpdatePanel.tsx",
     "src/components/SettingsView.tsx"
   ],

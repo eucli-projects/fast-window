@@ -16,7 +16,11 @@ import {
   visibleHostWindowsForPids,
 } from '../../common/node-cdp/index.mjs'
 import { MARKER_FILE, presetIds } from '../../eucli-testdata/lib/catalog.mjs'
-import { resolveBinaryPaths } from '../../common/host-harness/host-binary.mjs'
+import {
+  isHostBinaryFresh,
+  resolveBinaryPaths,
+  writeBinarySourceStamp,
+} from '../../common/host-harness/host-binary.mjs'
 import { CliUsageError, DEFAULT_PRESET, PRESETS, parseArgs } from '../args.mjs'
 import { buildCleanLaunchEnv } from '../runner.mjs'
 import { restoreSchemaDir, snapshotSchemaDir, withSchemaGuard } from '../schema-guard.mjs'
@@ -200,7 +204,61 @@ test('schema-guard restores modified/deleted json files and removes newly create
   }
 })
 
-const hasBuiltHostBinary = process.platform === 'win32' && fs.existsSync(DEV_HOST_EXE)
+test('isHostBinaryFresh rejects missing dist, stale binary, and cross-worktree shared cache binaries', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'fw-host-binary-fresh-'))
+  const repoA = path.join(tmpRoot, 'worktree-a')
+  const repoB = path.join(tmpRoot, 'worktree-b')
+  const sharedTarget = path.join(tmpRoot, 'shared-cargo-target')
+  const prevTargetEnv = process.env.CARGO_TARGET_DIR
+  process.env.CARGO_TARGET_DIR = sharedTarget
+
+  try {
+    fs.mkdirSync(path.join(repoA, 'src'), { recursive: true })
+    fs.mkdirSync(path.join(repoA, 'src-tauri', 'src'), { recursive: true })
+    fs.writeFileSync(path.join(repoA, 'src', 'App.tsx'), '// v1\n', 'utf8')
+    fs.writeFileSync(path.join(repoA, 'src-tauri', 'src', 'main.rs'), '// v1\n', 'utf8')
+
+    const exePath = path.join(sharedTarget, 'debug', 'fast-window.exe')
+    fs.mkdirSync(path.dirname(exePath), { recursive: true })
+    fs.writeFileSync(exePath, 'stub-exe', 'utf8')
+
+    // 缺少 dist/index.html 时绝不能误判为最新
+    assert.equal(isHostBinaryFresh(repoA), false)
+
+    const distIndex = path.join(repoA, 'dist', 'index.html')
+    fs.mkdirSync(path.dirname(distIndex), { recursive: true })
+    fs.writeFileSync(distIndex, '<html></html>', 'utf8')
+
+    const now = Date.now()
+    const t2 = new Date(now + 2_000)
+    const t3 = new Date(now + 4_000)
+    fs.utimesSync(distIndex, t2, t2)
+    fs.utimesSync(exePath, t3, t3)
+
+    // 没有当前工作树来源印记（或印记指向其他工作树/其他 crate）时必须判为陈旧
+    assert.equal(isHostBinaryFresh(repoA), false)
+    writeBinarySourceStamp(sharedTarget, repoB, 'src-tauri')
+    assert.equal(isHostBinaryFresh(repoA), false)
+    // 同工作树仅写入 fastwindow-cli 印记时，不能误判 src-tauri 二进制为最新
+    writeBinarySourceStamp(sharedTarget, repoA, 'fastwindow-cli')
+    assert.equal(isHostBinaryFresh(repoA), false)
+
+    // 印记归属当前工作树且产物时间新于前后端源码时判为最新
+    writeBinarySourceStamp(sharedTarget, repoA, 'src-tauri')
+    assert.equal(isHostBinaryFresh(repoA), true)
+
+    // 任一源码更新晚于二进制时立即失效
+    const t4 = new Date(now + 6_000)
+    fs.utimesSync(path.join(repoA, 'src', 'App.tsx'), t4, t4)
+    assert.equal(isHostBinaryFresh(repoA), false)
+  } finally {
+    if (prevTargetEnv === undefined) delete process.env.CARGO_TARGET_DIR
+    else process.env.CARGO_TARGET_DIR = prevTargetEnv
+    fs.rmSync(tmpRoot, { recursive: true, force: true })
+  }
+})
+
+const hasBuiltHostBinary = process.platform === 'win32' && isHostBinaryFresh(REPO_ROOT)
 
 async function waitForReadyStdoutLine(child, exitPromise, getBufs, timeoutMs = 90_000) {
   return await new Promise((resolve, reject) => {

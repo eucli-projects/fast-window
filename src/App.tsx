@@ -90,6 +90,8 @@ function App() {
   const [registeredAppStatuses, setRegisteredAppStatuses] = useState<Record<string, AppStatus>>({})
   const [browseLayout, setBrowseLayout] = useState<HomeBrowseLayout>('list')
   const [homeItemOrder, setHomeItemOrder] = useState<string[]>([])
+  const userEditedLayoutRef = useRef(false)
+  const userEditedOrderRef = useRef(false)
   const [appVersion, setAppVersion] = useState('')
   const {
     checkState: hostUpdateState,
@@ -146,8 +148,12 @@ function App() {
       console.warn('[host-update] failed to read host version:', error)
     })
     void loadRegisteredApps()
-    void loadHomeBrowseLayout().then(setBrowseLayout)
-    void loadHomeItemOrder().then(setHomeItemOrder)
+    void loadHomeBrowseLayout().then(layout => {
+      if (!userEditedLayoutRef.current) setBrowseLayout(layout)
+    })
+    void loadHomeItemOrder().then(order => {
+      if (!userEditedOrderRef.current) setHomeItemOrder(order)
+    })
     void wallpaperCtx.load()
   }, [])
 
@@ -231,15 +237,14 @@ function App() {
   // === Handlers ===
 
   const toggleBrowseLayout = useCallback(() => {
-    setBrowseLayout(prev => {
-      const next = nextBrowseLayout(prev)
-      void saveHomeBrowseLayout(next).catch(error => {
-        console.warn('[home] failed to save browse layout:', error)
-      })
-      showToast(browseLayoutToastLabel(next))
-      return next
+    const next = nextBrowseLayout(browseLayout)
+    userEditedLayoutRef.current = true
+    setBrowseLayout(next)
+    void saveHomeBrowseLayout(next).catch(error => {
+      console.warn('[home] failed to save browse layout:', error)
     })
-  }, [showToast])
+    showToast(browseLayoutToastLabel(next))
+  }, [browseLayout, showToast])
 
   const activateRegisteredAppShortcut = useCallback(async (app: RegisteredApp, shortcut: RegisteredAppShortcut) => {
     try {
@@ -443,16 +448,6 @@ function App() {
     restartRegisteredAppFromMenu,
   ])
 
-  const handleShellKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') {
-      if (activeHostPage) {
-        setActiveHostPage(null)
-      } else {
-        void getCurrentWindow().hide()
-      }
-    }
-  }, [activeHostPage])
-
   const handleItemActivate = useCallback((item: HomeListItem) => {
     if (reorderMode) return
     activateListItem(item)
@@ -471,6 +466,7 @@ function App() {
       showToast('至少需要两个应用条目才能排序')
       return
     }
+    setItemMenu(null)
     reorderQueryBackupRef.current = query
     reorderDraftOrderRef.current = homeItems.map(item => item.id)
     setReorderSessionItems(homeItems)
@@ -494,6 +490,7 @@ function App() {
 
   const saveReorder = useCallback(() => {
     const nextOrder = reorderDraftOrderRef.current.slice()
+    userEditedOrderRef.current = true
     setHomeItemOrder(nextOrder)
     setReorderMode(false)
     setReorderSessionItems([])
@@ -507,10 +504,23 @@ function App() {
   // === Render helpers ===
 
   const showContentView = !!activeHostPage
-  const closeActiveView = () => {
+  const closeActiveView = useCallback(() => {
     setActiveHostPage(null)
     setSettingsTarget({ initialTab: 'general', focusHostUpdate: false })
-  }
+  }, [])
+
+  const handleShellKeyDown = useCallback((e: React.KeyboardEvent) => {
+    if (e.key !== 'Escape') return
+    if (reorderMode) {
+      cancelReorder()
+      return
+    }
+    if (activeHostPage) {
+      closeActiveView()
+      return
+    }
+    void getCurrentWindow().hide()
+  }, [activeHostPage, cancelReorder, closeActiveView, reorderMode])
   const blockListShortcutActivationLeak = useCallback((e: React.KeyboardEvent) => {
     if (showContentView) return
     blockShortcutActivationLeak(e)
@@ -700,7 +710,6 @@ function App() {
                   <Box sx={{ flex: 1, overflow: 'auto', p: 1 }}>
                     {visibleItems.length === 0 ? (
                       <AppHomeEmptyState
-                        reorderMode={reorderMode}
                         loading={loading}
                         onOpenStore={() => openHostPage('store')}
                         onRefresh={() => void refreshHome()}

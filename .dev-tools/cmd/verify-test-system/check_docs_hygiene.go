@@ -419,7 +419,10 @@ func inspectTextHygiene(absPath, relSlash string) []toolutil.Finding {
 	}
 	var findings []toolutil.Finding
 	isMetaTest := strings.HasSuffix(relSlash, "_test.go") && strings.Contains(relSlash, "verify-test-system")
-	isTestFile := strings.HasSuffix(relSlash, "_test.go") || strings.HasSuffix(relSlash, ".test.mjs") || strings.HasSuffix(relSlash, ".test.ts")
+	isTestFile := strings.HasSuffix(relSlash, "_test.go") ||
+		strings.HasSuffix(relSlash, ".test.mjs") ||
+		strings.HasSuffix(relSlash, ".test.ts") ||
+		strings.HasSuffix(relSlash, ".test.tsx")
 
 	for idx, line := range strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n") {
 		lineNo := idx + 1

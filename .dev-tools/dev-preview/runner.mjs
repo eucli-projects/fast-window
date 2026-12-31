@@ -19,7 +19,11 @@ import {
   waitForPortClosed,
 } from '../common/node-cdp/index.mjs'
 import { MARKER_FILE } from '../eucli-testdata/lib/catalog.mjs'
-import { resolveBinaryPaths, resolveCargoTargetDir } from '../common/host-harness/host-binary.mjs'
+import {
+  resolveBinaryPaths,
+  resolveCargoTargetDir,
+  writeBinarySourceStamp,
+} from '../common/host-harness/host-binary.mjs'
 import { DEFAULT_SCHEMA_SUBDIR, withSchemaGuard } from './schema-guard.mjs'
 
 const APP_NAME = 'fast-window'
@@ -177,6 +181,7 @@ async function runDevBuild(repoRoot, signalState) {
       ),
     { log: logStderr },
   )
+  writeBinarySourceStamp(targetDir, repoRoot, 'src-tauri')
 }
 
 async function resolveHostExecutable(options, repoRoot, signalState) {

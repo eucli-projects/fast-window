@@ -23,6 +23,8 @@ import {
   clickByText,
   collectDiagnostics,
   countBySelector,
+  dragBetweenSelectors,
+  evaluate,
   fetchJson,
   launchHeadlessBrowser,
   navigate,
@@ -159,14 +161,60 @@ async function runVerification(startedAt) {
     pass('home app entries', `items=${initialItems}`)
     report.steps.push({ step: 'home-entries', status: 'pass', items: initialItems })
 
-    // 验证 Muuri V5 拖拽排序模式可正常挂载、退出与保存且无控制台报错。
+    // 验证 Muuri V5 真拖拽闭环：拖拽换序 -> 取消恢复原序 -> 再次拖拽保存 -> 刷新后仍保持新顺序。
+    const readHomeItemIds = () =>
+      evaluate(
+        connection,
+        `Array.from(document.querySelectorAll('[data-home-item-id]')).map(el => el.getAttribute('data-home-item-id'))`,
+      )
+    const waitMuuriReady = () =>
+      waitForExpression(
+        connection,
+        `!!document.querySelector('[data-testid="home-muuri-sortable-grid"].muuri')
+          && document.querySelectorAll('[data-testid="home-muuri-sortable-grid"] .fw-muuri-item.muuri-item-shown').length === ${initialItems}`,
+        { timeoutMs: 10_000, description: 'Muuri 拖拽网格初始化完成' },
+      )
+    const dragFirstBelowLast = async (firstId, secondId, lastId) => {
+      const gridSel = '[data-testid="home-muuri-sortable-grid"]'
+      await dragBetweenSelectors(
+        connection,
+        `${gridSel} [data-home-item-id=${JSON.stringify(firstId)}]`,
+        `${gridSel} [data-home-item-id=${JSON.stringify(lastId)}]`,
+      )
+      await waitForExpression(
+        connection,
+        `(() => {
+          if (document.querySelector('.muuri-item-dragging, .muuri-item-releasing')) return false
+          const a = document.querySelector(${JSON.stringify(`${gridSel} [data-home-item-id=${JSON.stringify(firstId)}]`)})
+          const b = document.querySelector(${JSON.stringify(`${gridSel} [data-home-item-id=${JSON.stringify(secondId)}]`)})
+          if (!a || !b) return false
+          return a.getBoundingClientRect().top > b.getBoundingClientRect().top
+        })()`,
+        { timeoutMs: 10_000, description: 'Muuri 真实拖拽落位并改变条目视觉位置' },
+      )
+    }
+
+    const initialOrder = await readHomeItemIds()
     await clickByAriaLabel(connection, '拖拽排序模式')
+    await waitMuuriReady()
+    await dragFirstBelowLast(initialOrder[0], initialOrder[1], initialOrder[initialOrder.length - 1])
+    await clickByAriaLabel(connection, '取消排序')
     await waitForExpression(
       connection,
-      `!!document.querySelector('[data-testid="home-muuri-sortable-grid"]')
-        && document.querySelectorAll('[data-testid="home-muuri-sortable-grid"] [data-home-item-id]').length === ${initialItems}`,
-      { timeoutMs: 10_000, description: '进入 Muuri 拖拽排序模式' },
+      `!document.querySelector('[data-testid="home-muuri-sortable-grid"]')
+        && document.querySelectorAll('[data-home-item-id]').length === ${initialItems}`,
+      { timeoutMs: 10_000, description: '取消排序并回到主页列表' },
     )
+    const orderAfterCancel = await readHomeItemIds()
+    if (JSON.stringify(orderAfterCancel) !== JSON.stringify(initialOrder)) {
+      throw new VerificationError(
+        `取消排序后顺序被意外篡改：expected=${JSON.stringify(initialOrder)} actual=${JSON.stringify(orderAfterCancel)}`,
+      )
+    }
+
+    await clickByAriaLabel(connection, '拖拽排序模式')
+    await waitMuuriReady()
+    await dragFirstBelowLast(initialOrder[0], initialOrder[1], initialOrder[initialOrder.length - 1])
     await clickByAriaLabel(connection, '保存排序')
     await waitForExpression(
       connection,
@@ -174,8 +222,92 @@ async function runVerification(startedAt) {
         && document.querySelectorAll('[data-home-item-id]').length === ${initialItems}`,
       { timeoutMs: 10_000, description: '保存 Muuri 排序并回到主页列表' },
     )
-    pass('home muuri reorder', `items=${initialItems}`)
-    report.steps.push({ step: 'home-muuri-reorder', status: 'pass' })
+    const savedOrder = await readHomeItemIds()
+    if (
+      savedOrder.length !== initialOrder.length
+      || JSON.stringify([...savedOrder].sort()) !== JSON.stringify([...initialOrder].sort())
+      || savedOrder[0] === initialOrder[0]
+    ) {
+      throw new VerificationError(
+        `保存 Muuri 拖拽排序后未生效：before=${JSON.stringify(initialOrder)} after=${JSON.stringify(savedOrder)}`,
+      )
+    }
+
+    // 用一次性 MutationObserver 捕获短驻 Toast，避免 900ms 自动关闭在 CI 负载抖动下被轮询漏采。
+    await evaluate(
+      connection,
+      `(() => {
+        window.__fwSeenRefreshToast = false
+        const observer = new MutationObserver(() => {
+          if ((document.body.innerText || '').includes('已刷新')) {
+            window.__fwSeenRefreshToast = true
+            observer.disconnect()
+          }
+        })
+        observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+      })()`,
+    )
+    await clickByAriaLabel(connection, '刷新')
+    await waitForExpression(
+      connection,
+      `window.__fwSeenRefreshToast === true`,
+      { timeoutMs: 10_000, description: '刷新主页列表完成' },
+    )
+    const orderAfterRefresh = await readHomeItemIds()
+    if (JSON.stringify(orderAfterRefresh) !== JSON.stringify(savedOrder)) {
+      throw new VerificationError(
+        `刷新主页后保存的 Muuri 排序丢失：expected=${JSON.stringify(savedOrder)} actual=${JSON.stringify(orderAfterRefresh)}`,
+      )
+    }
+
+    // 切换列表 -> 网格 -> 图标 -> 列表布局，校验排序不丢失且零报错。
+    for (const nextLabel of ['切换为网格布局', '切换为图标布局', '切换为列表布局']) {
+      await clickByAriaLabel(connection, nextLabel)
+      const orderInLayout = await readHomeItemIds()
+      if (JSON.stringify(orderInLayout) !== JSON.stringify(savedOrder)) {
+        throw new VerificationError(
+          `执行「${nextLabel}」后排序漂移：expected=${JSON.stringify(savedOrder)} actual=${JSON.stringify(orderInLayout)}`,
+        )
+      }
+    }
+
+    // 带着搜索词进入拖拽排序模式后按 Escape 取消：应自动退出排序并恢复原搜索词。
+    await setInputByAriaLabel(connection, SEARCH_LABEL, 'ledger')
+    await waitForExpression(
+      connection,
+      `document.querySelectorAll('[data-home-item-id]').length === 1`,
+      { timeoutMs: 10_000, description: '排序前设置搜索过滤' },
+    )
+    await clickByAriaLabel(connection, '拖拽排序模式')
+    await waitMuuriReady()
+    await connection.send('Input.dispatchKeyEvent', {
+      type: 'keyDown',
+      key: 'Escape',
+      code: 'Escape',
+      windowsVirtualKeyCode: 27,
+      nativeVirtualKeyCode: 27,
+    })
+    await connection.send('Input.dispatchKeyEvent', {
+      type: 'keyUp',
+      key: 'Escape',
+      code: 'Escape',
+      windowsVirtualKeyCode: 27,
+      nativeVirtualKeyCode: 27,
+    })
+    await waitForExpression(
+      connection,
+      `!document.querySelector('[data-testid="home-muuri-sortable-grid"]')
+        && document.querySelector('input[aria-label=${JSON.stringify(SEARCH_LABEL)}]')?.value === 'ledger'
+        && document.querySelectorAll('[data-home-item-id]').length === 1`,
+      { timeoutMs: 10_000, description: 'Escape 取消排序并恢复搜索词' },
+    )
+    await setInputByAriaLabel(connection, SEARCH_LABEL, '')
+    await waitForExpression(connection, `document.querySelectorAll('[data-home-item-id]').length === ${initialItems}`, {
+      timeoutMs: 10_000,
+      description: '清空排序验证后的搜索词',
+    })
+    pass('home muuri drag-reorder', `${initialOrder[0]} -> moved; cancel+save+refresh+layout+escape verified`)
+    report.steps.push({ step: 'home-muuri-reorder', status: 'pass', before: initialOrder, after: savedOrder })
 
     await setInputByAriaLabel(connection, SEARCH_LABEL, 'ledger')
     await waitForExpression(

@@ -10,6 +10,7 @@ import {
   registeredAppShortcutListItemId,
 } from './listItems'
 import { filterListItems } from '../searchFilter'
+import { applyHomeItemOrder, normalizeHomeItemOrder } from '../components/home/homeItemOrder'
 
 const SAFE_ID = fc.stringMatching(/^[A-Za-z0-9_-]{1,16}$/)
 const TEXT = fc.string({ maxLength: 24 }).map(value => `n${value}`)
@@ -210,6 +211,68 @@ describe('列表搜索过滤属性', () => {
         })
         expect(filtered).toEqual(expected)
       }),
+    )
+  })
+})
+
+describe('V5 主页 Muuri 排序模型属性', () => {
+  it('applyHomeItemOrder 对任意混入真实条目/空白包裹/重复/未知/恶意键的顺序数组保持严格双射与尾序稳定', () => {
+    const orderScenarioArb = fc.uniqueArray(SAFE_ID, { maxLength: 10 }).chain(appIds => {
+      const existingItemIds = appIds.map(id => `app:${id}`)
+      const orderEntryArb = existingItemIds.length > 0
+        ? fc.oneof(
+            { weight: 3, arbitrary: fc.constantFrom(...existingItemIds) },
+            { weight: 2, arbitrary: fc.constantFrom(...existingItemIds).map(id => `  ${id}  `) },
+            { weight: 1, arbitrary: fc.string({ maxLength: 24 }) },
+            { weight: 1, arbitrary: HOSTILE_TEXT },
+          )
+        : fc.oneof(fc.string({ maxLength: 24 }), HOSTILE_TEXT)
+      return fc.tuple(
+        fc.constant(appIds),
+        fc.array(orderEntryArb, { maxLength: 16 }),
+      )
+    })
+
+    fc.assert(
+      fc.property(orderScenarioArb, ([appIds, savedOrder]) => {
+        const items = appIds.map(id => toHomeItem({ id, name: id, keyword: undefined }))
+        const ordered = applyHomeItemOrder(items, savedOrder)
+
+        expect(ordered).toHaveLength(items.length)
+        expect(new Set(ordered.map(item => item.id))).toEqual(new Set(items.map(item => item.id)))
+
+        const existingIds = new Set(items.map(item => item.id))
+        const expectedPrefix = normalizeHomeItemOrder(savedOrder).filter(id => existingIds.has(id))
+        const prefixSet = new Set(expectedPrefix)
+        const expectedSuffix = items.map(item => item.id).filter(id => !prefixSet.has(id))
+        expect(ordered.map(item => item.id)).toEqual([...expectedPrefix, ...expectedSuffix])
+
+        // 按当前输出顺序再次重排必须幂等
+        expect(applyHomeItemOrder(ordered, ordered.map(item => item.id))).toEqual(ordered)
+      }),
+    )
+  })
+
+  it('normalizeHomeItemOrder 对任意未知载荷安全归一、去重且幂等', () => {
+    fc.assert(
+      fc.property(
+        fc.oneof(
+          fc.anything(),
+          fc.array(fc.oneof(fc.string({ maxLength: 20 }), HOSTILE_TEXT, fc.integer(), fc.constant(null)), {
+            maxLength: 16,
+          }),
+        ),
+        raw => {
+          const normalized = normalizeHomeItemOrder(raw)
+          expect(new Set(normalized).size).toBe(normalized.length)
+          for (const id of normalized) {
+            expect(typeof id).toBe('string')
+            expect(id.length).toBeGreaterThan(0)
+            expect(id.trim()).toBe(id)
+          }
+          expect(normalizeHomeItemOrder(normalized)).toEqual(normalized)
+        },
+      ),
     )
   })
 })

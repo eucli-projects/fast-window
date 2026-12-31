@@ -105,7 +105,7 @@ node scripts/bump-host-version.mjs --check
 
 界面与宿主实机验证（含隔离自检与测试数据端到端）要求 Node.js 22+（CDP 驱动使用内置 WebSocket）且已执行 `pnpm install`，不依赖任何外部租约服务；真实宿主档首次运行会自动编译 `fast-window.exe` 与 `fwin.exe`。启动参数覆盖与多开隔离见 [launch/README.md](../launch/README.md)，共享支撑底座见 [.dev-tools/common/README.md](../.dev-tools/common/README.md)，本地一键隔离预览见 [.dev-tools/dev-preview/README.md](../.dev-tools/dev-preview/README.md)，应用验证插件说明见 [.dev-tools/general-verification-tools/README.md](../.dev-tools/general-verification-tools/README.md)。
 
-`verify-unit` 中四类测试运行器的分工范围是固定的：`.dev-tools/**/*.go` 由 `go -C .dev-tools test -count=1 ./...` 执行，`scripts/tests/**` 与 `.dev-tools/**/*.test.mjs` 由 `node --test` 执行，`src/**/*.test.ts` 由 Vitest 执行（配置见 `vitest.config.ts`），`src/**/*.property.test.ts` 由独立属性配置 `vitest.property.config.ts` 执行（`pnpm run test:property`，固定种子 `20261212`），互不误抓。
+`verify-unit` 中四类测试运行器的分工范围是固定的：`.dev-tools/**/*.go` 由 `go -C .dev-tools test -count=1 ./...` 执行，`scripts/tests/**` 与 `.dev-tools/**/*.test.mjs` 由 `node --test` 执行，`src/**/*.test.{ts,tsx}` 由 Vitest 执行（配置见 `vitest.config.ts`），`src/**/*.property.test.ts` 由独立属性配置 `vitest.property.config.ts` 执行（`pnpm run test:property`，固定种子 `20261212`），互不误抓。
 
 Rust 侧属性测试使用 `proptest`（仅 `[dev-dependencies]`）。所有 `proptest!` 显式关闭 `failure_persistence`，`atom-test-rust` 跑完即止，不会在源码树生成 `proptest-regressions/`。
 

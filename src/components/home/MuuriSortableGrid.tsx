@@ -25,6 +25,18 @@ function createPlaceholderElement(): HTMLElement {
   return el
 }
 
+function findScrollContainer(node: HTMLElement): HTMLElement | null {
+  let cursor: HTMLElement | null = node.parentElement
+  while (cursor) {
+    const style = window.getComputedStyle(cursor)
+    if (/(auto|scroll|overlay)/.test(style.overflowY) || /(auto|scroll|overlay)/.test(style.overflow)) {
+      return cursor
+    }
+    cursor = cursor.parentElement
+  }
+  return null
+}
+
 function muuriItemWrapperSx(layout: HomeBrowseLayout) {
   const base = {
     position: 'absolute' as const,
@@ -47,10 +59,10 @@ function muuriItemWrapperSx(layout: HomeBrowseLayout) {
   }
 
   if (layout === 'icon') {
-    return { ...base, width: 108, p: 0.5 }
+    return { ...base, width: 108, height: 116, p: 0.5 }
   }
   if (layout === 'grid') {
-    return { ...base, width: '50%', p: 0.5 }
+    return { ...base, width: 'calc(50% - 1px)', p: 0.5 }
   }
   return { ...base, width: '100%', pb: 0.5 }
 }
@@ -90,6 +102,7 @@ export default function MuuriSortableGrid({
       .then(({ default: MuuriCtor }) => {
         if (disposed || !node.isConnected) return
 
+        const scrollTarget = findScrollContainer(node)
         const instance = new MuuriCtor(node, {
           items: `.${MUURI_ITEM_CLASS}`,
           dragEnabled: true,
@@ -98,6 +111,8 @@ export default function MuuriSortableGrid({
           layoutOnResize: false,
           layoutDuration: 220,
           layoutEasing: MUURI_LAYOUT_EASING,
+          // 不在内联样式里写死 transform: scale(1)，避免覆盖拖拽浮起时的缩放反馈。
+          visibleStyles: { opacity: '1' },
           dragStartPredicate: { distance: 6, delay: 0 },
           dragSortHeuristics: {
             sortInterval: 40,
@@ -112,6 +127,7 @@ export default function MuuriSortableGrid({
             enabled: true,
             createElement: createPlaceholderElement,
           },
+          dragAutoScroll: scrollTarget ? { targets: [scrollTarget] } : undefined,
         })
 
         const notifyOrder = () => {
@@ -128,7 +144,12 @@ export default function MuuriSortableGrid({
         grid = instance
 
         if (typeof ResizeObserver !== 'undefined') {
-          observer = new ResizeObserver(() => {
+          let lastWidth = Math.round(node.getBoundingClientRect().width)
+          observer = new ResizeObserver(entries => {
+            const nextWidth = Math.round(entries[0]?.contentRect.width ?? node.getBoundingClientRect().width)
+            // 仅在容器宽度真实变化时重排，忽略 Muuri 自身写高引发的回环触发与隐藏态 0 宽。
+            if (nextWidth <= 0 || nextWidth === lastWidth) return
+            lastWidth = nextWidth
             instance.refreshItems().layout()
           })
           observer.observe(node)
@@ -161,6 +182,7 @@ export default function MuuriSortableGrid({
             sx={[
               getHomeCardSx(browseLayout),
               theme => ({
+                height: browseLayout === 'icon' ? '100%' : undefined,
                 bgcolor: alpha(theme.palette.background.paper, 0.72),
                 transition: 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease',
               }),

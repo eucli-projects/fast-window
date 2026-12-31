@@ -18,6 +18,12 @@ const FORBIDDEN_LEGACY_SYMBOLS = [
   'app_capability_env_vars',
   'fw-host-capability-server-ready',
   'CAPABILITY_TIMEOUT',
+  'plugin_sqlite_execute',
+  'install_plugin_files',
+  'open_browser_window',
+  'get_webview_settings',
+  'browser_stack_toggle_pinned',
+  'host_activate_plugin',
 ]
 
 const FORBIDDEN_LEGACY_PATHS = [

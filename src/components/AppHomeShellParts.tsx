@@ -129,12 +129,11 @@ export function AppWallpaperLayer(props: {
 }
 
 export function AppHomeEmptyState(props: {
-  reorderMode: boolean
   loading: boolean
   onOpenStore: () => void
   onRefresh: () => void
 }) {
-  const { reorderMode, loading, onOpenStore, onRefresh } = props
+  const { loading, onOpenStore, onRefresh } = props
   return (
     <Box sx={{ py: 4, textAlign: 'center' }}>
       <Typography variant="body2" color="text.secondary">没有找到应用</Typography>
@@ -143,7 +142,6 @@ export function AppHomeEmptyState(props: {
           size="small"
           variant="contained"
           onClick={onOpenStore}
-          disabled={reorderMode}
           startIcon={<StorefrontRoundedIcon fontSize="small" />}
           sx={hostButtonSx}
         >

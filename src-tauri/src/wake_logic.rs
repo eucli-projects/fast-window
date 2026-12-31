@@ -111,7 +111,7 @@ mod property_tests {
         }
 
         #[test]
-        fn main_voice_focuses_before_hiding(snapshot in snapshot_strategy()) {
+        fn main_window_focuses_before_hiding(snapshot in snapshot_strategy()) {
             let (_, action) = decide(snapshot, WakeEvent::WakeKey);
             if snapshot.main_visible && snapshot.main_focused {
                 prop_assert_eq!(action, WakeAction::Hide);

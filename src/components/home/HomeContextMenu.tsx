@@ -7,12 +7,6 @@ function suppressNativeContextMenu(event: React.MouseEvent) {
   event.stopPropagation()
 }
 
-const ROOT_MENU_SLOT_PROPS = {
-  paper: {
-    onContextMenu: suppressNativeContextMenu,
-  },
-}
-
 const SUB_MENU_SLOT_PROPS = {
   root: {
     sx: { pointerEvents: 'none' },
@@ -37,6 +31,7 @@ type ContextMenuLevel = 'root' | 'submenu'
 type SubMenuState = {
   parentId: string
   anchorEl: HTMLElement
+  openedByKeyboard: boolean
 } | null
 
 interface HomeContextMenuProps {
@@ -57,7 +52,7 @@ export default function HomeContextMenu({
   const [subMenu, setSubMenu] = useState<SubMenuState>(null)
 
   const activeSubMenu = useMemo(() => {
-    if (!open || !subMenu) return null
+    if (!open || !subMenu || !subMenu.anchorEl.isConnected) return null
     const parent = actions.find(action => action.id === subMenu.parentId && !!action.children?.length)
     return parent ? subMenu : null
   }, [actions, open, subMenu])
@@ -67,10 +62,13 @@ export default function HomeContextMenu({
     return actions.find(action => action.id === activeSubMenu.parentId)?.children ?? []
   }, [actions, activeSubMenu])
 
-  const openSubMenu = useCallback((action: ContextMenuAction, anchorEl: HTMLElement) => {
-    if (!action.children?.length || action.disabled) return
-    setSubMenu({ parentId: action.id, anchorEl })
-  }, [])
+  const openSubMenu = useCallback(
+    (action: ContextMenuAction, anchorEl: HTMLElement, openedByKeyboard: boolean) => {
+      if (!action.children?.length || action.disabled) return
+      setSubMenu({ parentId: action.id, anchorEl, openedByKeyboard })
+    },
+    [],
+  )
 
   const closeAll = useCallback(() => {
     setSubMenu(null)
@@ -80,6 +78,22 @@ export default function HomeContextMenu({
   const closeSubMenu = useCallback(() => {
     setSubMenu(null)
   }, [])
+
+  const rootMenuSlotProps = useMemo(
+    () => ({
+      backdrop: {
+        onContextMenu: (event: React.MouseEvent) => {
+          event.preventDefault()
+          event.stopPropagation()
+          closeAll()
+        },
+      },
+      paper: {
+        onContextMenu: suppressNativeContextMenu,
+      },
+    }),
+    [closeAll],
+  )
 
   const renderAction = (action: ContextMenuAction, level: ContextMenuLevel) => {
     const hasChildren = !!action.children?.length
@@ -95,12 +109,12 @@ export default function HomeContextMenu({
             return
           }
           if (level !== 'root') return
-          openSubMenu(action, event.currentTarget)
+          openSubMenu(action, event.currentTarget, false)
         }}
         onKeyDown={event => {
           if (level === 'root' && hasChildren && event.key === 'ArrowRight') {
             event.preventDefault()
-            openSubMenu(action, event.currentTarget)
+            openSubMenu(action, event.currentTarget, true)
           }
           if (level === 'submenu' && event.key === 'ArrowLeft') {
             event.preventDefault()
@@ -110,7 +124,7 @@ export default function HomeContextMenu({
         onClick={event => {
           event.stopPropagation()
           if (hasChildren) {
-            openSubMenu(action, event.currentTarget)
+            openSubMenu(action, event.currentTarget, true)
             return
           }
           closeAll()
@@ -133,7 +147,13 @@ export default function HomeContextMenu({
         anchorReference="anchorPosition"
         anchorPosition={open ? { top: mouseY, left: mouseX } : { top: 0, left: 0 }}
         onClick={event => event.stopPropagation()}
-        slotProps={ROOT_MENU_SLOT_PROPS}
+        onKeyDown={event => {
+          if (event.key === 'Escape') {
+            event.stopPropagation()
+            closeAll()
+          }
+        }}
+        slotProps={rootMenuSlotProps}
       >
         {actions.map(action => renderAction(action, 'root'))}
       </Menu>
@@ -142,10 +162,20 @@ export default function HomeContextMenu({
         anchorEl={activeSubMenu?.anchorEl ?? null}
         onClose={closeSubMenu}
         hideBackdrop
-        disableAutoFocus
+        autoFocus={activeSubMenu?.openedByKeyboard ?? false}
+        disableAutoFocus={!activeSubMenu?.openedByKeyboard}
+        disableAutoFocusItem={!activeSubMenu?.openedByKeyboard}
+        disableEnforceFocus
+        disableRestoreFocus
         anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'left' }}
         onClick={event => event.stopPropagation()}
+        onKeyDown={event => {
+          if (event.key === 'Escape') {
+            event.stopPropagation()
+            closeSubMenu()
+          }
+        }}
         slotProps={SUB_MENU_SLOT_PROPS}
       >
         {subMenuActions.map(action => renderAction(action, 'submenu'))}
