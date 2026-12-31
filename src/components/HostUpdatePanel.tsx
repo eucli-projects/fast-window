@@ -7,6 +7,7 @@ import { downloadHostUpdateMsi, installHostUpdateMsi, type HostUpdateDownloadRes
 import type { HostUpdateCheckState } from '../hostUpdate/useHostUpdateCheck'
 import { hostToast } from '../host/hostPrimitives'
 import { hostButtonSx } from './hostUiStyles'
+import { SettingCardHeader, settingInsetTraySx, settingMonoSx } from './settings/settingsUiParts'
 
 type HostUpdatePanelProps = {
   currentVersion: string
@@ -102,20 +103,15 @@ export default function HostUpdatePanel({
         outline: 'none',
       })}
     >
-      <Stack spacing={1}>
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-          <Box>
-            <Typography variant="body2" sx={{ fontWeight: 700 }}>
-              宿主更新
-            </Typography>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-              当前版本：{currentVersion || '未知'}。检查仓库清单，下载 MSI 后会校验 SHA-256，再由你确认安装。
-            </Typography>
-          </Box>
+      <Stack spacing={1.5}>
+        <SettingCardHeader
+          title="宿主更新"
+          description={`当前版本：${currentVersion || '未知'}。检查仓库清单，下载 MSI 后会校验 SHA-256，再由你确认安装。`}
+        >
           <Button size="small" variant="text" sx={hostButtonSx} disabled={checking || !!busy || !currentVersion} onClick={() => void checkManually()}>
             {checking ? '检查中…' : '检查更新'}
           </Button>
-        </Box>
+        </SettingCardHeader>
 
         {checking ? (
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -125,29 +121,29 @@ export default function HostUpdatePanel({
         ) : null}
 
         {state.kind === 'current' ? (
-          <Alert severity="success" sx={{ border: 0, borderRadius: 2.5 }}>已是最新版本（远端：v{state.remoteVersion}）。</Alert>
+          <Alert severity="success" sx={{ border: 0, borderRadius: '10px' }}>已是最新版本（远端：v{state.remoteVersion}）。</Alert>
         ) : null}
 
         {state.kind === 'missing' ? (
-          <Alert severity="info" sx={{ border: 0, borderRadius: 2.5 }}>远程清单还没有发布宿主 MSI 更新信息。</Alert>
+          <Alert severity="info" sx={{ border: 0, borderRadius: '10px' }}>远程清单还没有发布宿主 MSI 更新信息。</Alert>
         ) : null}
 
         {state.kind === 'error' ? (
-          <Alert severity="error" sx={{ border: 0, borderRadius: 2.5 }}>{state.message}</Alert>
+          <Alert severity="error" sx={{ border: 0, borderRadius: '10px' }}>{state.message}</Alert>
         ) : null}
 
         {update && asset ? (
-          <Box sx={theme => ({ ...panelSx(theme), boxShadow: 'none' })}>
-            <Typography variant="body2" sx={{ fontWeight: 700 }}>
+          <Box sx={settingInsetTraySx}>
+            <Typography variant="body2" sx={{ fontWeight: 650 }}>
               可更新到 v{update.version}
             </Typography>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
               安装包：MSI · {formatBytes(asset.sizeBytes)}
             </Typography>
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', wordBreak: 'break-all' }}>
+            <Typography variant="caption" color="text.secondary" sx={{ ...settingMonoSx, display: 'block', mt: 0.25, wordBreak: 'break-all' }}>
               SHA-256：{asset.sha256}
             </Typography>
-            <Stack direction="row" spacing={1} sx={{ mt: 1, flexWrap: 'wrap' }}>
+            <Stack direction="row" spacing={1} sx={{ mt: 1.25, flexWrap: 'wrap' }}>
               <Button size="small" variant="contained" sx={hostButtonSx} disabled={!!busy} onClick={() => void download(update)}>
                 {busy === 'download' ? '下载中…' : downloaded ? '重新下载' : '下载更新'}
               </Button>
@@ -156,7 +152,7 @@ export default function HostUpdatePanel({
               </Button>
             </Stack>
             {downloaded ? (
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75, wordBreak: 'break-all' }}>
+              <Typography variant="caption" color="text.secondary" sx={{ ...settingMonoSx, display: 'block', mt: 0.75, wordBreak: 'break-all' }}>
                 已下载到：{downloaded.path}
               </Typography>
             ) : null}

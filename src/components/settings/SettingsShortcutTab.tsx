@@ -8,12 +8,37 @@ import {
 } from '@mui/material'
 import { hostButtonSx, hostTextFieldSx } from '../hostUiStyles'
 import { DEFAULT_WAKE_SHORTCUT } from './settingsTypes'
+import {
+  SettingCardHeader,
+  SettingStatusBadge,
+  settingInsetTraySx,
+  settingMonoSx,
+} from './settingsUiParts'
+
+const insetInputSx = {
+  ...hostTextFieldSx,
+  flex: '1 1 220px',
+  '& .MuiOutlinedInput-root': {
+    ...hostTextFieldSx['& .MuiOutlinedInput-root'],
+    bgcolor: '#FFFFFF',
+    '&:hover': { bgcolor: '#FFFFFF' },
+  },
+  '& input': { ...settingMonoSx },
+} as const
+
+const insetSecondaryBtnSx = {
+  ...hostButtonSx,
+  '&.MuiButton-text': {
+    ...hostButtonSx['&.MuiButton-text'],
+    bgcolor: '#FFFFFF',
+    '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.82)' },
+  },
+} as const
 
 type SxFn = (theme: Theme) => Record<string, any>
 
 export default function SettingsShortcutTab(props: {
   panelSx: SxFn
-  noticeSx: SxFn
   dataDir: string
   current: string
   input: string
@@ -34,7 +59,6 @@ export default function SettingsShortcutTab(props: {
 }) {
   const {
     panelSx,
-    noticeSx,
     dataDir,
     current,
     input,
@@ -55,116 +79,120 @@ export default function SettingsShortcutTab(props: {
   } = props
 
   return (
-    <Stack spacing={1.25}>
-      <Box sx={panelSx}>
-        <Typography variant="body2" sx={{ fontWeight: 700 }}>
-          唤醒窗口快捷键
-        </Typography>
-        <Typography variant="caption" color="text.secondary">
-          保存后立即生效，并写入 {dataDir ? `${dataDir}/__app/app.json` : 'data/__app/app.json'} 的 wakeShortcut
-        </Typography>
-      </Box>
-
-      <Box sx={theme => ({ ...noticeSx(theme), display: 'flex', justifyContent: 'space-between', gap: 1 })}>
-        <Typography variant="caption" color="text.secondary">
-          当前
-        </Typography>
-        <Typography variant="caption" sx={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }}>
-          {current || '-'}
-        </Typography>
-      </Box>
-
-      <TextField
-        label="新的组合"
-        value={input}
-        onChange={e => onInputChange(e.target.value)}
-        placeholder="Ctrl+Alt+Space / Shift+Alt+KeyQ"
-        size="small"
-        autoComplete="off"
-        helperText="用 + 连接，修饰键在前，主键在最后（例如 Ctrl+Alt+Space）"
-        inputProps={{ readOnly: true, 'aria-readonly': true }}
-        sx={hostTextFieldSx}
-      />
-
-      <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-        <Button
-          variant={recording ? 'contained' : 'text'}
-          sx={hostButtonSx}
-          color={recording ? 'warning' : 'primary'}
-          disabled={wakeDisabled}
-          onClick={onToggleRecording}
+    <Stack spacing={1.75}>
+      <Box sx={theme => ({ ...panelSx(theme), display: 'flex', flexDirection: 'column', gap: 1.5 })}>
+        <SettingCardHeader
+          title="唤醒窗口快捷键"
+          description={`保存后立即生效，写入 ${dataDir ? `${dataDir}/__app/app.json` : 'data/__app/app.json'}。`}
         >
-          {recording ? '录制中…' : '开始录制'}
-        </Button>
-        <Button variant="text" sx={hostButtonSx} disabled={wakeDisabled} onClick={() => onSaveWakeShortcut(DEFAULT_WAKE_SHORTCUT)}>
-          恢复默认
-        </Button>
-        <Button variant="text" sx={hostButtonSx} disabled={wakeDisabled} onClick={() => onSaveWakeShortcut('alt+Space')}>
-          预设 Alt+Space（Windows）
-        </Button>
-        <Button variant="text" sx={hostButtonSx} disabled={wakeDisabled} onClick={() => onSaveWakeShortcut('control+alt+KeyQ')}>
-          预设 Ctrl+Alt+Q
-        </Button>
-        <Button variant="text" sx={hostButtonSx} disabled={wakeDisabled} onClick={() => onSaveWakeShortcut('control+alt+KeyW')}>
-          预设 Ctrl+Alt+W
-        </Button>
-      </Stack>
+          <SettingStatusBadge
+            tone={recording ? 'warning' : 'primary'}
+            label={recording ? '等待按键…' : current || '未设置'}
+            mono={!recording}
+          />
+        </SettingCardHeader>
 
-      <Box sx={noticeSx}>
-        <Typography variant="caption" color={recording ? 'warning.main' : 'text.secondary'}>
-          {recordHint}
-        </Typography>
+        <Box sx={theme => ({ ...settingInsetTraySx(theme), display: 'flex', flexDirection: 'column', gap: 1.25 })}>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+            <TextField
+              value={input}
+              onChange={e => onInputChange(e.target.value)}
+              placeholder="Ctrl+Alt+Space / Shift+Alt+KeyQ"
+              size="small"
+              autoComplete="off"
+              inputProps={{ readOnly: true, 'aria-readonly': true, 'aria-label': '唤醒窗口快捷键组合' }}
+              sx={insetInputSx}
+            />
+            <Button
+              size="small"
+              variant="contained"
+              sx={{ ...hostButtonSx, height: 36 }}
+              color={recording ? 'warning' : 'primary'}
+              disabled={wakeDisabled}
+              onClick={onToggleRecording}
+            >
+              {recording ? '录制中…' : '开始录制'}
+            </Button>
+            <Button
+              size="small"
+              variant="text"
+              sx={{ ...insetSecondaryBtnSx, height: 36 }}
+              disabled={wakeDisabled}
+              onClick={() => onSaveWakeShortcut(DEFAULT_WAKE_SHORTCUT)}
+            >
+              恢复默认
+            </Button>
+          </Stack>
+
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
+            <Typography variant="caption" color="text.secondary" sx={{ mr: 0.5 }}>
+              常用预设：
+            </Typography>
+            <Button size="small" variant="text" sx={insetSecondaryBtnSx} disabled={wakeDisabled} onClick={() => onSaveWakeShortcut('alt+Space')}>
+              Alt+Space
+            </Button>
+            <Button size="small" variant="text" sx={insetSecondaryBtnSx} disabled={wakeDisabled} onClick={() => onSaveWakeShortcut('control+alt+KeyQ')}>
+              Ctrl+Alt+Q
+            </Button>
+            <Button size="small" variant="text" sx={insetSecondaryBtnSx} disabled={wakeDisabled} onClick={() => onSaveWakeShortcut('control+alt+KeyW')}>
+              Ctrl+Alt+W
+            </Button>
+          </Box>
+
+          <Typography variant="caption" color={recording ? 'warning.dark' : 'text.secondary'}>
+            {recordHint}
+          </Typography>
+        </Box>
       </Box>
 
-      <Box sx={panelSx}>
-        <Typography variant="body2" sx={{ fontWeight: 700 }}>
-          主窗口模式切换快捷键
-        </Typography>
-        <Typography variant="caption" color="text.secondary">
-          按下后会在三种“主窗口模式”之间循环切换，并弹出小提醒。
-        </Typography>
-      </Box>
-
-      <Box sx={theme => ({ ...noticeSx(theme), display: 'flex', justifyContent: 'space-between', gap: 1 })}>
-        <Typography variant="caption" color="text.secondary">
-          当前
-        </Typography>
-        <Typography variant="caption" sx={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }}>
-          {modeShortcutCurrent || '-'}
-        </Typography>
-      </Box>
-
-      <TextField
-        label="新的组合"
-        value={modeShortcutInput}
-        onChange={e => onModeInputChange(e.target.value)}
-        placeholder="点击“开始录制”"
-        size="small"
-        autoComplete="off"
-        helperText="录制后会立即生效（用于循环切换主窗口模式）"
-        inputProps={{ readOnly: true, 'aria-readonly': true }}
-        sx={hostTextFieldSx}
-      />
-
-      <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-        <Button
-          variant={modeShortcutRecording ? 'contained' : 'text'}
-          sx={hostButtonSx}
-          color={modeShortcutRecording ? 'warning' : 'primary'}
-          disabled={modeDisabled}
-          onClick={onToggleModeRecording}
+      <Box sx={theme => ({ ...panelSx(theme), display: 'flex', flexDirection: 'column', gap: 1.5 })}>
+        <SettingCardHeader
+          title="主窗口模式切换快捷键"
+          description="按下后在默认、窗口、置顶三种主窗口模式之间循环切换，并弹出提醒。"
         >
-          {modeShortcutRecording ? '录制中…' : '开始录制'}
-        </Button>
-        <Button variant="text" sx={hostButtonSx} disabled={modeDisabled} onClick={() => onSaveModeShortcut('')}>
-          清除/关闭
-        </Button>
-      </Stack>
+          <SettingStatusBadge
+            tone={modeShortcutRecording ? 'warning' : modeShortcutCurrent ? 'primary' : 'default'}
+            label={modeShortcutRecording ? '等待按键…' : modeShortcutCurrent || '未设置'}
+            mono={!modeShortcutRecording && Boolean(modeShortcutCurrent)}
+          />
+        </SettingCardHeader>
 
-      <Box sx={noticeSx}>
-        <Typography variant="caption" color={modeShortcutRecording ? 'warning.main' : 'text.secondary'}>
-          {modeShortcutHint}
-        </Typography>
+        <Box sx={theme => ({ ...settingInsetTraySx(theme), display: 'flex', flexDirection: 'column', gap: 1.25 })}>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+            <TextField
+              value={modeShortcutInput}
+              onChange={e => onModeInputChange(e.target.value)}
+              placeholder="点击“开始录制”录入组合键"
+              size="small"
+              autoComplete="off"
+              inputProps={{ readOnly: true, 'aria-readonly': true, 'aria-label': '主窗口模式切换快捷键组合' }}
+              sx={insetInputSx}
+            />
+            <Button
+              size="small"
+              variant="contained"
+              sx={{ ...hostButtonSx, height: 36 }}
+              color={modeShortcutRecording ? 'warning' : 'primary'}
+              disabled={modeDisabled}
+              onClick={onToggleModeRecording}
+            >
+              {modeShortcutRecording ? '录制中…' : '开始录制'}
+            </Button>
+            <Button
+              size="small"
+              variant="text"
+              sx={{ ...insetSecondaryBtnSx, height: 36 }}
+              disabled={modeDisabled}
+              onClick={() => onSaveModeShortcut('')}
+            >
+              清除/关闭
+            </Button>
+          </Stack>
+
+          <Typography variant="caption" color={modeShortcutRecording ? 'warning.dark' : 'text.secondary'}>
+            {modeShortcutHint}
+          </Typography>
+        </Box>
       </Box>
     </Stack>
   )

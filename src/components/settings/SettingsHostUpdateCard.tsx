@@ -1,10 +1,15 @@
-import { Box, FormControlLabel, Switch, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material'
+import { Box, Switch, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material'
 import {
   HOST_UPDATE_CHECK_INTERVAL_OPTIONS,
   formatHostUpdateIntervalLabel,
   type HostUpdateCheckIntervalMinutes,
 } from '../../hostUpdate/hostUpdatePolicy'
 import { hostToggleGroupSx, type HostSurfaceSx } from '../hostUiStyles'
+import {
+  SettingCardHeader,
+  SettingStatusBadge,
+  settingInsetTraySx,
+} from './settingsUiParts'
 
 export interface SettingsHostUpdateCardProps {
   panelSx: HostSurfaceSx
@@ -27,34 +32,32 @@ export default function SettingsHostUpdateCard({
 
   return (
     <Box sx={panelSx} data-testid="settings-host-auto-update-card">
-      <Typography variant="body2" sx={{ fontWeight: 700 }}>
-        自动定期检查宿主更新
-      </Typography>
-      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
-        开启后会在启动 Fast Window 时及后台按所选频率定期读取远程清单；发现新宿主版本会在主窗口顶部栏左侧显示醒目提示，仅通知不自动安装。
-      </Typography>
-
-      <Box sx={{ mt: 1, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-        <FormControlLabel
-          sx={{ m: 0 }}
-          control={
-            <Switch
-              checked={enabled}
-              disabled={disabled}
-              onChange={event => onToggleEnabled(event.target.checked)}
-              slotProps={{ input: { 'aria-label': '自动定期检查宿主更新' } }}
-            />
-          }
-          label={enabled ? '已开启' : '已关闭'}
+      <SettingCardHeader
+        title="自动定期检查宿主更新"
+        description="开启后会在启动 Fast Window 时及后台按所选频率定期读取远程清单，发现新版本会在主页顶部栏左侧显示提醒。"
+      >
+        <SettingStatusBadge tone="default" label="只提示，不自动安装" />
+        <Switch
+          checked={enabled}
+          disabled={disabled}
+          onChange={event => onToggleEnabled(event.target.checked)}
+          slotProps={{ input: { 'aria-label': '自动定期检查宿主更新' } }}
         />
-        <Typography variant="caption" color="text.secondary">
-          只提示，不自动安装
-        </Typography>
-      </Box>
+      </SettingCardHeader>
 
-      <Box sx={{ mt: 1.25, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-        <Box>
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5, fontWeight: 600 }}>
+      <Box
+        sx={theme => ({
+          ...settingInsetTraySx(theme),
+          mt: 1.5,
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 1.5,
+          flexWrap: 'wrap',
+        })}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
+          <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
             检查频率
           </Typography>
           <ToggleButtonGroup
@@ -67,7 +70,7 @@ export default function SettingsHostUpdateCard({
               if (typeof next !== 'number' || next === intervalMinutes) return
               onChangeInterval(next as HostUpdateCheckIntervalMinutes)
             }}
-            sx={hostToggleGroupSx}
+            sx={{ ...hostToggleGroupSx, bgcolor: 'transparent', p: 0 }}
           >
             {HOST_UPDATE_CHECK_INTERVAL_OPTIONS.map(option => (
               <ToggleButton

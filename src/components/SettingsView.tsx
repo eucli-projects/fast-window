@@ -4,7 +4,6 @@ import { getVersion as getAppVersion } from '@tauri-apps/api/app'
 import {
   Box,
   Button,
-  FormControlLabel,
   Stack,
   Switch,
   Tab,
@@ -35,12 +34,21 @@ import {
 } from './settings/settingsTypes'
 import {
   hostButtonSx,
+  hostCanvasSx,
   hostPageRootSx,
   hostPageScrollSx,
   hostSurfaceSx,
   hostTabsSx,
   hostToggleGroupSx,
 } from './hostUiStyles'
+import {
+  SETTINGS_CONTENT_MAX_WIDTH,
+  SETTINGS_WIDE_CONTENT_MAX_WIDTH,
+  SettingCardHeader,
+  SettingStatusBadge,
+  settingInsetTraySx,
+  settingMonoSx,
+} from './settings/settingsUiParts'
 import { useHostAppearance } from './hostAppearance'
 import { hostToast } from '../host/hostPrimitives'
 import type { HostUpdateCheckResult } from '../hostUpdate/hostUpdateClient'
@@ -70,13 +78,25 @@ const TAB_ABOUT = 5
 const TAB_DEV = 6
 
 const hostPageFillSx = {
-  p: 2,
+  px: 2.5,
+  pt: 1.75,
+  pb: 2.5,
   flex: 1,
   minHeight: 0,
   display: 'flex',
   flexDirection: 'column',
   boxSizing: 'border-box',
 } as const
+
+const MAIN_WINDOW_MODE_DESCRIPTIONS: Array<{
+  mode: MainWindowFocusMode
+  title: string
+  detail: string
+}> = [
+  { mode: 'autoHide', title: '默认模式', detail: '失焦后自动隐藏，随时唤出即用' },
+  { mode: 'normal', title: '窗口模式', detail: '失焦不隐藏，可被其他窗口覆盖' },
+  { mode: 'alwaysOnTop', title: '置顶模式', detail: '失焦不隐藏，始终悬浮在最上层' },
+]
 
 function toast(message: string) {
   void hostToast(message)
@@ -159,7 +179,6 @@ export default function SettingsView(props: {
   const hostAppearance = useHostAppearance()
   const panelSx = hostSurfaceSx(hostAppearance.surfaceMode)
   const toolbarSx = hostSurfaceSx(hostAppearance.surfaceMode, { tone: 'toolbar', dense: true })
-  const noticeSx = hostSurfaceSx(hostAppearance.surfaceMode, { tone: 'notice', dense: true })
   const appRegistrationActive = tabIndex === TAB_APP_REGISTRATION
 
   const wallpaperBaseUrl = useMemo(() => convertFileSrc('wallpaper', 'wallpaper'), [])
@@ -483,13 +502,13 @@ export default function SettingsView(props: {
   }, [modeShortcutRecording])
 
   return (
-    <Box sx={hostPageRootSx}>
+    <Box sx={[hostPageRootSx, hostCanvasSx(hostAppearance.surfaceMode)]}>
       <HostPageHeader title="设置" onBack={onBack} translucent={hostAppearance.glassEnabled} />
 
       <Box sx={appRegistrationActive ? hostPageFillSx : hostPageScrollSx}>
         <Box
           data-testid="settings-tabs-row"
-          sx={{ display: 'flex', justifyContent: 'center', width: '100%', flexShrink: 0 }}
+          sx={{ display: 'flex', justifyContent: 'center', width: '100%', flexShrink: 0, mb: 2.25 }}
         >
           <Box
             data-testid="settings-tabs-pill"
@@ -500,9 +519,8 @@ export default function SettingsView(props: {
                 width: 'fit-content',
                 maxWidth: '100%',
                 minWidth: 0,
-                borderRadius: 999,
-                px: 0.5,
-                py: 0.5,
+                borderRadius: '12px',
+                p: 0.5,
               },
             ]}
           >
@@ -533,37 +551,56 @@ export default function SettingsView(props: {
           </Box>
         </Box>
 
-        <Box role="tabpanel" hidden={tabIndex !== TAB_GENERAL} id="settings-tabpanel-0" aria-labelledby="settings-tab-0" sx={{ pt: 0.5 }}>
+        <Box
+          role="tabpanel"
+          hidden={tabIndex !== TAB_GENERAL}
+          id="settings-tabpanel-0"
+          aria-labelledby="settings-tab-0"
+          sx={{ maxWidth: SETTINGS_CONTENT_MAX_WIDTH, width: '100%', mx: 'auto' }}
+        >
           {tabIndex === TAB_GENERAL ? (
-            <Stack spacing={1.25}>
+            <Stack spacing={1.75}>
               <Box sx={panelSx}>
-                <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                  开机自启
-                </Typography>
-                <Typography variant="caption" color="text.secondary">
-                  {autoStart.supported
-                    ? `开启后会在 Windows 登录后自动运行（${autoStart.scope === 'currentUser' ? '当前用户' : autoStart.scope}）。配置写入 ${
-                        dataDir ? `${dataDir}/__app/app.json` : 'data/__app/app.json'
-                      } 的 autoStart`
-                    : '当前平台不支持开机自启设置'}
-                </Typography>
-                <Box sx={{ mt: 1, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
-                  <FormControlLabel
-                    sx={{ m: 0 }}
-                    control={
-                      <Switch
-                        checked={autoStart.enabled}
-                        disabled={!autoStart.supported || autoStartSaving || saving || recording}
-                        onChange={e => void saveAutoStart(e.target.checked)}
-                        inputProps={{ 'aria-label': '开机自启' }}
-                      />
-                    }
-                    label={autoStart.enabled ? '已开启' : '已关闭'}
+                <SettingCardHeader
+                  title="开机自启"
+                  description={
+                    autoStart.supported
+                      ? `开启后会在 Windows 登录后自动运行（${autoStart.scope === 'currentUser' ? '当前用户' : autoStart.scope}）。`
+                      : '当前平台不支持开机自启设置。'
+                  }
+                >
+                  <SettingStatusBadge
+                    tone={autoStart.supported ? (autoStart.enabled ? 'success' : 'default') : 'default'}
+                    label={autoStart.supported ? (autoStart.enabled ? '已开启' : '未开启') : '不可用'}
+                    showDot={autoStart.supported}
                   />
-                  <Typography variant="caption" color="text.secondary">
-                    {autoStart.supported ? '仅影响本机当前用户' : '不可用'}
-                  </Typography>
-                </Box>
+                  <Switch
+                    checked={autoStart.enabled}
+                    disabled={!autoStart.supported || autoStartSaving || saving || recording}
+                    onChange={e => void saveAutoStart(e.target.checked)}
+                    inputProps={{ 'aria-label': '开机自启' }}
+                  />
+                </SettingCardHeader>
+                {autoStart.supported ? (
+                  <Box
+                    sx={theme => ({
+                      ...settingInsetTraySx(theme),
+                      mt: 1.5,
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 1.5,
+                      flexWrap: 'wrap',
+                    })}
+                  >
+                    <Typography variant="caption" color="text.secondary">
+                      仅影响本机当前用户
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary" sx={{ ...settingMonoSx, wordBreak: 'break-all' }}>
+                      {dataDir ? `${dataDir}/__app/app.json` : 'data/__app/app.json'}
+                    </Typography>
+                  </Box>
+                ) : null}
               </Box>
 
               <SettingsHostUpdateCard
@@ -578,16 +615,10 @@ export default function SettingsView(props: {
               <HostCliControlPanel panelSx={panelSx} />
 
               <Box sx={panelSx}>
-                <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                  主窗口模式
-                </Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'pre-line' }}>
-                  默认模式：主窗口失焦后自动隐藏
-                  {'\n'}窗口模式：主窗口失焦不隐藏，只会被其它窗口盖住
-                  {'\n'}置顶模式：主窗口失焦不隐藏，并保持在最上层
-                </Typography>
-
-                <Box sx={{ mt: 1 }}>
+                <SettingCardHeader
+                  title="主窗口模式"
+                  description="控制主窗口在失去焦点时的显示与层级行为。"
+                >
                   <ToggleButtonGroup
                     exclusive
                     value={mainWindowMode}
@@ -610,13 +641,73 @@ export default function SettingsView(props: {
                       置顶模式
                     </ToggleButton>
                   </ToggleButtonGroup>
+                </SettingCardHeader>
+
+                <Box
+                  sx={{
+                    mt: 1.5,
+                    display: 'grid',
+                    gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' },
+                    gap: 1,
+                  }}
+                >
+                  {MAIN_WINDOW_MODE_DESCRIPTIONS.map(item => {
+                    const active = mainWindowMode === item.mode
+                    const modeDisabled = mainWindowModeSaving || saving || recording || modeShortcutRecording
+                    return (
+                      <Box
+                        key={item.mode}
+                        component="button"
+                        type="button"
+                        disabled={modeDisabled}
+                        onClick={() => {
+                          if (!active) void saveMainWindowMode(item.mode)
+                        }}
+                        sx={theme => ({
+                          ...settingInsetTraySx(theme),
+                          border: 0,
+                          textAlign: 'left',
+                          cursor: modeDisabled ? 'default' : 'pointer',
+                          py: 1,
+                          px: 1.25,
+                          bgcolor: active
+                            ? `${theme.palette.primary.main}14`
+                            : settingInsetTraySx(theme).bgcolor,
+                          transition: 'background-color 160ms ease',
+                          '&:hover': modeDisabled
+                            ? undefined
+                            : { bgcolor: active ? `${theme.palette.primary.main}1C` : `${theme.palette.text.primary}0D` },
+                        })}
+                      >
+                        <Typography
+                          variant="caption"
+                          sx={{
+                            display: 'block',
+                            fontWeight: 650,
+                            color: active ? 'primary.main' : 'text.primary',
+                          }}
+                        >
+                          {item.title}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25, lineHeight: 1.45 }}>
+                          {item.detail}
+                        </Typography>
+                      </Box>
+                    )
+                  })}
                 </Box>
               </Box>
             </Stack>
           ) : null}
         </Box>
 
-        <Box role="tabpanel" hidden={tabIndex !== TAB_APPEARANCE} id="settings-tabpanel-1" aria-labelledby="settings-tab-1" sx={{ pt: 0.5 }}>
+        <Box
+          role="tabpanel"
+          hidden={tabIndex !== TAB_APPEARANCE}
+          id="settings-tabpanel-1"
+          aria-labelledby="settings-tab-1"
+          sx={{ maxWidth: SETTINGS_CONTENT_MAX_WIDTH, width: '100%', mx: 'auto' }}
+        >
           {tabIndex === TAB_APPEARANCE ? (
             <SettingsAppearanceTab
               panelSx={panelSx}
@@ -638,20 +729,34 @@ export default function SettingsView(props: {
           ) : null}
         </Box>
 
-        <Box role="tabpanel" hidden={tabIndex !== TAB_DATA} id="settings-tabpanel-2" aria-labelledby="settings-tab-2" sx={{ pt: 0.5 }}>
+        <Box
+          role="tabpanel"
+          hidden={tabIndex !== TAB_DATA}
+          id="settings-tabpanel-2"
+          aria-labelledby="settings-tab-2"
+          sx={{ maxWidth: SETTINGS_CONTENT_MAX_WIDTH, width: '100%', mx: 'auto' }}
+        >
           {tabIndex === TAB_DATA ? (
-            <Stack spacing={1.25}>
+            <Stack spacing={1.75}>
               <Box sx={panelSx}>
-                <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                  数据位置
-                </Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                  data: {dataDir || '-'}
-                </Typography>
-                <Box sx={{ mt: 1, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                <SettingCardHeader
+                  title="数据位置"
+                  description="宿主配置、应用登记簿、壁纸与偏好均保存在以下目录中。"
+                >
                   <Button size="small" variant="text" sx={hostButtonSx} onClick={() => void openDataDir()}>
                     打开数据目录
                   </Button>
+                </SettingCardHeader>
+                <Box sx={theme => ({ ...settingInsetTraySx(theme), mt: 1.5 })}>
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.35 }}>
+                    当前数据目录
+                  </Typography>
+                  <Typography
+                    variant="caption"
+                    sx={{ ...settingMonoSx, display: 'block', color: 'text.primary', wordBreak: 'break-all', userSelect: 'text' }}
+                  >
+                    data: {dataDir || '-'}
+                  </Typography>
                 </Box>
               </Box>
             </Stack>
@@ -664,8 +769,16 @@ export default function SettingsView(props: {
           id="settings-tabpanel-3"
           aria-labelledby="settings-tab-3"
           sx={appRegistrationActive
-            ? { pt: 0.5, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }
-            : { pt: 0.5 }}
+            ? {
+                maxWidth: SETTINGS_WIDE_CONTENT_MAX_WIDTH,
+                width: '100%',
+                mx: 'auto',
+                flex: 1,
+                minHeight: 0,
+                display: 'flex',
+                flexDirection: 'column',
+              }
+            : { maxWidth: SETTINGS_WIDE_CONTENT_MAX_WIDTH, width: '100%', mx: 'auto' }}
         >
           {tabIndex === TAB_APP_REGISTRATION ? (
             <Box sx={theme => ({ ...panelSx(theme), flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' })}>
@@ -682,11 +795,16 @@ export default function SettingsView(props: {
           ) : null}
         </Box>
 
-        <Box role="tabpanel" hidden={tabIndex !== TAB_SHORTCUT} id="settings-tabpanel-4" aria-labelledby="settings-tab-4" sx={{ pt: 0.5 }}>
+        <Box
+          role="tabpanel"
+          hidden={tabIndex !== TAB_SHORTCUT}
+          id="settings-tabpanel-4"
+          aria-labelledby="settings-tab-4"
+          sx={{ maxWidth: SETTINGS_CONTENT_MAX_WIDTH, width: '100%', mx: 'auto' }}
+        >
           {tabIndex === TAB_SHORTCUT ? (
             <SettingsShortcutTab
               panelSx={panelSx}
-              noticeSx={noticeSx}
               dataDir={dataDir}
               current={current}
               input={input}
@@ -708,24 +826,25 @@ export default function SettingsView(props: {
           ) : null}
         </Box>
 
-        <Box role="tabpanel" hidden={tabIndex !== TAB_ABOUT} id="settings-tabpanel-5" aria-labelledby="settings-tab-5" sx={{ pt: 0.5 }}>
+        <Box
+          role="tabpanel"
+          hidden={tabIndex !== TAB_ABOUT}
+          id="settings-tabpanel-5"
+          aria-labelledby="settings-tab-5"
+          sx={{ maxWidth: SETTINGS_CONTENT_MAX_WIDTH, width: '100%', mx: 'auto' }}
+        >
           {tabIndex === TAB_ABOUT ? (
-            <Stack spacing={1.25}>
+            <Stack spacing={1.75}>
               <Box sx={panelSx}>
-                <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                  关于
-                </Typography>
-                <Typography variant="caption" color="text.secondary">
-                  Fast Window · 开源项目
-                </Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-                  版本：{appVersion || '未知'}
-                </Typography>
-                <Box sx={{ mt: 1, display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                <SettingCardHeader
+                  title="Fast Window"
+                  description="轻量、可插拔的 V5 桌面应用启动与工作台宿主 · 开源项目"
+                >
+                  <SettingStatusBadge tone="primary" label={`v${appVersion || '未知'}`} mono />
                   <Button size="small" variant="text" sx={hostButtonSx} onClick={() => void openProjectGithub()}>
                     打开 GitHub
                   </Button>
-                </Box>
+                </SettingCardHeader>
               </Box>
               <HostUpdatePanel
                 currentVersion={appVersion}
@@ -739,7 +858,13 @@ export default function SettingsView(props: {
         </Box>
 
         {IS_HOST_DEV_PROFILE ? (
-          <Box role="tabpanel" hidden={tabIndex !== TAB_DEV} id="settings-tabpanel-6" aria-labelledby="settings-tab-6" sx={{ pt: 0.5 }}>
+          <Box
+            role="tabpanel"
+            hidden={tabIndex !== TAB_DEV}
+            id="settings-tabpanel-6"
+            aria-labelledby="settings-tab-6"
+            sx={{ maxWidth: SETTINGS_CONTENT_MAX_WIDTH, width: '100%', mx: 'auto' }}
+          >
             {tabIndex === TAB_DEV ? <HostDevToolsPanel panelSx={panelSx} /> : null}
           </Box>
         ) : null}

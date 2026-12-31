@@ -1,7 +1,6 @@
 import {
   Box,
   Button,
-  FormControlLabel,
   IconButton,
   Slider,
   Stack,
@@ -9,10 +8,12 @@ import {
   Typography,
   type Theme,
 } from '@mui/material'
+import { alpha } from '@mui/material/styles'
 import DeleteRoundedIcon from '@mui/icons-material/DeleteRounded'
 import WallpaperViewEditorDialog from '../WallpaperViewEditorDialog'
 import { hostButtonSx } from '../hostUiStyles'
 import type { WallpaperSettings, WallpaperView } from '../../wallpaper'
+import { SettingCardHeader, SettingStatusBadge, settingInsetTraySx } from './settingsUiParts'
 
 type PanelSxFn = (theme: Theme) => Record<string, any>
 
@@ -28,13 +29,13 @@ function WallpaperPreviewBox(props: {
   const { wallpaper, wallpaperBaseUrl, wallpaperView } = props
   return (
     <Box
-      sx={{
+      sx={theme => ({
         position: 'relative',
-        height: 120,
-        borderRadius: 2,
+        height: 152,
+        borderRadius: '10px',
         overflow: 'hidden',
-        bgcolor: 'action.hover',
-      }}
+        bgcolor: alpha(theme.palette.text.primary, 0.045),
+      })}
     >
       {wallpaper?.filePath ? (
         <>
@@ -57,19 +58,30 @@ function WallpaperPreviewBox(props: {
               filter: `blur(${Math.max(0, Math.min(40, wallpaper.blur || 0))}px)`,
             }}
           />
-          <Box sx={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <Box sx={{ position: 'absolute', bottom: 10, right: 10 }}>
             <Typography
               variant="caption"
-              sx={{ px: 1, py: 0.25, borderRadius: 999, bgcolor: 'rgba(0,0,0,0.35)', color: '#fff' }}
+              sx={{
+                px: 1.125,
+                py: 0.35,
+                borderRadius: '8px',
+                bgcolor: 'rgba(18, 16, 28, 0.48)',
+                backdropFilter: 'blur(6px)',
+                color: '#fff',
+                fontWeight: 500,
+              }}
             >
               预览
             </Typography>
           </Box>
         </>
       ) : (
-        <Box sx={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <Typography variant="caption" color="text.secondary">
+        <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 0.5 }}>
+          <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
             未设置壁纸
+          </Typography>
+          <Typography variant="caption" color="text.disabled">
+            添加图片后可自定义取景、透明度与磨砂质感
           </Typography>
         </Box>
       )}
@@ -104,18 +116,19 @@ function WallpaperThumbnailGallery(props: {
                 onSelect(it.id)
               }
             }}
-            sx={{
-              width: 88,
-              height: 52,
-              borderRadius: 1.5,
+            sx={theme => ({
+              width: 92,
+              height: 54,
+              borderRadius: '8px',
               overflow: 'hidden',
               position: 'relative',
               cursor: busy ? 'not-allowed' : 'pointer',
               pointerEvents: busy ? 'none' : 'auto',
-              boxShadow: active ? 4 : 0,
+              boxShadow: active ? `0 0 0 2.5px ${theme.palette.primary.main}` : 'none',
               transform: active ? 'translateY(-1px)' : 'none',
+              transition: 'transform 160ms ease, box-shadow 160ms ease',
               bgcolor: 'action.hover',
-            }}
+            })}
           >
             <Box
               aria-hidden
@@ -128,7 +141,7 @@ function WallpaperThumbnailGallery(props: {
                 transform: 'scale(1.02)',
               }}
             />
-            <Box sx={{ position: 'absolute', top: 2, right: 2 }}>
+            <Box sx={{ position: 'absolute', top: 3, right: 3 }}>
               <IconButton
                 aria-label="删除壁纸"
                 size="small"
@@ -138,17 +151,59 @@ function WallpaperThumbnailGallery(props: {
                   onDelete(it.id)
                 }}
                 sx={{
-                  bgcolor: 'rgba(0,0,0,0.35)',
+                  p: 0.35,
+                  bgcolor: 'rgba(18, 16, 28, 0.45)',
                   color: '#fff',
-                  '&:hover': { bgcolor: 'rgba(0,0,0,0.55)' },
+                  '&:hover': { bgcolor: 'rgba(18, 16, 28, 0.7)' },
                 }}
               >
-                <DeleteRoundedIcon fontSize="inherit" />
+                <DeleteRoundedIcon sx={{ fontSize: 14 }} />
               </IconButton>
             </Box>
           </Box>
         )
       })}
+    </Box>
+  )
+}
+
+function SliderCell(props: {
+  label: string
+  valueText: string
+  value: number
+  min: number
+  max: number
+  disabled: boolean
+  ariaLabel: string
+  onChange: (value: number) => void
+  onCommit: (value: number) => void
+}) {
+  const { label, valueText, value, min, max, disabled, ariaLabel, onChange, onCommit } = props
+  return (
+    <Box sx={settingInsetTraySx}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, mb: 0.25 }}>
+        <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 550 }}>
+          {label}
+        </Typography>
+        <Typography
+          variant="caption"
+          sx={{ fontWeight: 650, color: disabled ? 'text.disabled' : 'primary.main', fontVariantNumeric: 'tabular-nums' }}
+        >
+          {valueText}
+        </Typography>
+      </Box>
+      <Slider
+        size="small"
+        value={value}
+        min={min}
+        max={max}
+        step={1}
+        disabled={disabled}
+        onChange={(_, v) => onChange(sliderNumber(v))}
+        onChangeCommitted={(_, v) => onCommit(sliderNumber(v))}
+        aria-label={ariaLabel}
+        sx={{ py: 0.75 }}
+      />
     </Box>
   )
 }
@@ -171,83 +226,58 @@ function WallpaperTuningSliders(props: {
   const titlebarBlurPx = Math.round((wallpaper?.titlebarBlur ?? 12) || 0)
 
   return (
-    <>
-      <Box>
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-          透明度：{opacityPct}%
-        </Typography>
-        <Slider
-          value={opacityPct}
-          min={0}
-          max={100}
-          step={1}
-          disabled={disabled}
-          onChange={(_, v) => {
-            const val = sliderNumber(v)
-            onPreviewChange(wallpaper ? { ...wallpaper, opacity: val / 100 } : wallpaper)
-          }}
-          onChangeCommitted={(_, v) => onApplySettings({ opacity: sliderNumber(v) / 100 })}
-          aria-label="壁纸透明度"
-        />
-      </Box>
-
-      <Box>
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-          模糊：{blurPx}px
-        </Typography>
-        <Slider
-          value={blurPx}
-          min={0}
-          max={40}
-          step={1}
-          disabled={disabled}
-          onChange={(_, v) => {
-            const val = sliderNumber(v)
-            onPreviewChange(wallpaper ? { ...wallpaper, blur: val } : wallpaper)
-          }}
-          onChangeCommitted={(_, v) => onApplySettings({ blur: sliderNumber(v) })}
-          aria-label="壁纸模糊程度"
-        />
-      </Box>
-
-      <Box>
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-          顶部栏透明度（仅壁纸启用时生效）：{titlebarOpacityPct}%
-        </Typography>
-        <Slider
-          value={titlebarOpacityPct}
-          min={0}
-          max={100}
-          step={1}
-          disabled={disabled}
-          onChange={(_, v) => {
-            const val = sliderNumber(v)
-            onPreviewChange(wallpaper ? { ...wallpaper, titlebarOpacity: val / 100 } : wallpaper)
-          }}
-          onChangeCommitted={(_, v) => onApplySettings({ titlebarOpacity: sliderNumber(v) / 100 })}
-          aria-label="顶部栏透明度"
-        />
-      </Box>
-
-      <Box>
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-          顶部栏磨砂（仅壁纸启用时生效）：{titlebarBlurPx}px
-        </Typography>
-        <Slider
-          value={titlebarBlurPx}
-          min={0}
-          max={40}
-          step={1}
-          disabled={disabled}
-          onChange={(_, v) => {
-            const val = sliderNumber(v)
-            onPreviewChange(wallpaper ? { ...wallpaper, titlebarBlur: val } : wallpaper)
-          }}
-          onChangeCommitted={(_, v) => onApplySettings({ titlebarBlur: sliderNumber(v) })}
-          aria-label="顶部栏磨砂程度"
-        />
-      </Box>
-    </>
+    <Box
+      sx={{
+        display: 'grid',
+        gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+        gap: 1.25,
+      }}
+    >
+      <SliderCell
+        label="壁纸透明度"
+        valueText={`${opacityPct}%`}
+        value={opacityPct}
+        min={0}
+        max={100}
+        disabled={disabled}
+        ariaLabel="壁纸透明度"
+        onChange={val => onPreviewChange(wallpaper ? { ...wallpaper, opacity: val / 100 } : wallpaper)}
+        onCommit={val => onApplySettings({ opacity: val / 100 })}
+      />
+      <SliderCell
+        label="壁纸模糊"
+        valueText={`${blurPx}px`}
+        value={blurPx}
+        min={0}
+        max={40}
+        disabled={disabled}
+        ariaLabel="壁纸模糊程度"
+        onChange={val => onPreviewChange(wallpaper ? { ...wallpaper, blur: val } : wallpaper)}
+        onCommit={val => onApplySettings({ blur: val })}
+      />
+      <SliderCell
+        label="顶部栏透明度"
+        valueText={`${titlebarOpacityPct}%`}
+        value={titlebarOpacityPct}
+        min={0}
+        max={100}
+        disabled={disabled}
+        ariaLabel="顶部栏透明度"
+        onChange={val => onPreviewChange(wallpaper ? { ...wallpaper, titlebarOpacity: val / 100 } : wallpaper)}
+        onCommit={val => onApplySettings({ titlebarOpacity: val / 100 })}
+      />
+      <SliderCell
+        label="顶部栏磨砂"
+        valueText={`${titlebarBlurPx}px`}
+        value={titlebarBlurPx}
+        min={0}
+        max={40}
+        disabled={disabled}
+        ariaLabel="顶部栏磨砂程度"
+        onChange={val => onPreviewChange(wallpaper ? { ...wallpaper, titlebarBlur: val } : wallpaper)}
+        onCommit={val => onApplySettings({ titlebarBlur: val })}
+      />
+    </Box>
   )
 }
 
@@ -294,16 +324,24 @@ export default function SettingsAppearanceTab(props: {
   const controlsDisabled = busy || !wallpaper?.filePath
 
   return (
-    <Stack spacing={1.25}>
-      <Box sx={theme => ({ ...panelSx(theme), display: 'grid', gap: 1 })}>
-        <Box>
-          <Typography variant="body2" sx={{ fontWeight: 700 }}>
-            壁纸背景（主窗口）
-          </Typography>
-          <Typography variant="caption" color="text.secondary">
-            仅影响宿主主窗口；可调透明度与模糊，不影响独立应用窗口。
-          </Typography>
-        </Box>
+    <Stack spacing={1.75}>
+      <Box sx={theme => ({ ...panelSx(theme), display: 'flex', flexDirection: 'column', gap: 1.75 })}>
+        <SettingCardHeader
+          title="壁纸背景（主窗口）"
+          description="仅影响宿主主窗口；可调透明度、模糊与顶部栏磨砂，不影响独立应用窗口。"
+        >
+          <SettingStatusBadge
+            tone={wallpaper?.enabled ? 'success' : 'default'}
+            label={wallpaper?.enabled ? '已启用' : '未启用'}
+            showDot
+          />
+          <Switch
+            checked={!!wallpaper?.enabled}
+            disabled={controlsDisabled}
+            onChange={e => onApplySettings({ enabled: e.target.checked })}
+            inputProps={{ 'aria-label': '启用壁纸背景' }}
+          />
+        </SettingCardHeader>
 
         <WallpaperPreviewBox
           wallpaper={wallpaper}
@@ -311,19 +349,26 @@ export default function SettingsAppearanceTab(props: {
           wallpaperView={wallpaperView}
         />
 
-        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-          <Button size="small" variant="text" sx={hostButtonSx} onClick={onChooseWallpaperImage} disabled={busy}>
-            添加壁纸
-          </Button>
-          <Button
-            size="small"
-            variant="text"
-            sx={hostButtonSx}
-            onClick={onOpenWallpaperView}
-            disabled={controlsDisabled}
-          >
-            调整取景
-          </Button>
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+            <Button size="small" variant="contained" sx={hostButtonSx} onClick={onChooseWallpaperImage} disabled={busy}>
+              添加壁纸
+            </Button>
+            <Button
+              size="small"
+              variant="text"
+              sx={hostButtonSx}
+              onClick={onOpenWallpaperView}
+              disabled={controlsDisabled}
+            >
+              调整取景
+            </Button>
+          </Box>
+          {wallpaper?.filePath ? (
+            <Typography variant="caption" color="text.secondary">
+              顶部栏透明度与磨砂仅在壁纸启用时生效
+            </Typography>
+          ) : null}
         </Box>
 
         {wallpaper?.filePath ? (
@@ -343,19 +388,6 @@ export default function SettingsAppearanceTab(props: {
           busy={busy}
           onSelect={onSelectWallpaper}
           onDelete={onDeleteWallpaper}
-        />
-
-        <FormControlLabel
-          sx={{ m: 0 }}
-          control={
-            <Switch
-              checked={!!wallpaper?.enabled}
-              disabled={controlsDisabled}
-              onChange={e => onApplySettings({ enabled: e.target.checked })}
-              inputProps={{ 'aria-label': '启用壁纸背景' }}
-            />
-          }
-          label={wallpaper?.enabled ? '已启用' : '未启用'}
         />
 
         <WallpaperTuningSliders
