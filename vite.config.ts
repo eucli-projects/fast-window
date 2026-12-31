@@ -18,6 +18,8 @@ const BROWSER_DIRECT_ALIASES: Record<string, string> = {
 
 const HOST_UPDATE_CATALOG_PROD = path.resolve(ROOT_DIR, 'src/host/hostUpdateCatalog.ts')
 const HOST_UPDATE_CATALOG_DIRECT = path.resolve(ROOT_DIR, 'src/host/browserDirect/hostUpdateCatalog.ts')
+const STORE_CATALOG_PROD = path.resolve(ROOT_DIR, 'src/host/storeCatalog.ts')
+const STORE_CATALOG_DIRECT = path.resolve(ROOT_DIR, 'src/host/browserDirect/storeCatalog.ts')
 
 function sameFsPath(a: string, b: string): boolean {
   const normA = path.resolve(a)
@@ -38,6 +40,9 @@ function browserDirectMetadataPlugin(): Plugin {
       const base = path.resolve(path.dirname(cleanImporter), source)
       if (sameFsPath(base, HOST_UPDATE_CATALOG_PROD) || sameFsPath(`${base}.ts`, HOST_UPDATE_CATALOG_PROD)) {
         return HOST_UPDATE_CATALOG_DIRECT
+      }
+      if (sameFsPath(base, STORE_CATALOG_PROD) || sameFsPath(`${base}.ts`, STORE_CATALOG_PROD)) {
+        return STORE_CATALOG_DIRECT
       }
       return null
     },
