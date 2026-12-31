@@ -93,11 +93,6 @@ export default function TitleBar(props: TitleBarProps) {
               </IconButton>
             </>
           ) : null}
-          {onRefresh ? (
-            <IconButton aria-label="刷新" size="small" onClick={onRefresh} disabled={refreshDisabled}>
-              <RefreshRoundedIcon fontSize="small" />
-            </IconButton>
-          ) : null}
           {onStore ? (
             <ButtonBase
               type="button"
@@ -146,6 +141,11 @@ export default function TitleBar(props: TitleBarProps) {
                 应用商店
               </Typography>
             </ButtonBase>
+          ) : null}
+          {onRefresh ? (
+            <IconButton aria-label="刷新" size="small" onClick={onRefresh} disabled={refreshDisabled}>
+              <RefreshRoundedIcon fontSize="small" />
+            </IconButton>
           ) : null}
           {onAppBackground ? (
             <IconButton aria-label="后台管理" size="small" onClick={onAppBackground}>
