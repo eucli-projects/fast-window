@@ -13,10 +13,9 @@ import {
 } from '@mui/material'
 import { alpha } from '@mui/material/styles'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
-import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined'
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded'
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded'
-import { getAppsDir, pickAppInstallDir } from '../appStore/appInstaller'
+import { pickAppInstallDir } from '../appStore/appInstaller'
 import type { StoreAppEntry, StoreAppVersionEntry, StoreCatalog } from '../appStore/catalogTypes'
 import { loadStoreAppStates, type StoreAppState } from '../appStore/localApps'
 import { cancelStoreTask, dismissStoreTask, startStoreTask, type StoreTaskSnapshot } from '../appStore/storeTasks'
@@ -69,7 +68,6 @@ export default function AppStoreView(props: Props) {
 
   const [catalog, setCatalog] = useState<StoreCatalog | null>(null)
   const [localApps, setLocalApps] = useState<Map<string, StoreAppState>>(new Map())
-  const [defaultAppsDir, setDefaultAppsDir] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [query, setQuery] = useState('')
@@ -87,12 +85,8 @@ export default function AppStoreView(props: Props) {
   }, [])
 
   const refreshLocalState = useCallback(async (storeIds: readonly string[]) => {
-    const [states, appsDir] = await Promise.all([
-      loadStoreAppStates(storeIds),
-      getAppsDir().catch(() => ''),
-    ])
+    const states = await loadStoreAppStates(storeIds)
     setLocalApps(states)
-    setDefaultAppsDir(appsDir)
   }, [])
 
   const onTaskFinished = useCallback((task: StoreTaskSnapshot) => {
@@ -208,7 +202,6 @@ export default function AppStoreView(props: Props) {
         query={query}
         category={category}
         counts={counts}
-        defaultAppsDir={defaultAppsDir}
         onQueryChange={setQuery}
         onCategoryChange={setCategory}
       />
@@ -400,38 +393,33 @@ function StoreToolbar({
   query,
   category,
   counts,
-  defaultAppsDir,
   onQueryChange,
   onCategoryChange,
 }: {
   query: string
   category: StoreCategoryFilter
   counts: { all: number; desktop: number; service: number }
-  defaultAppsDir: string
   onQueryChange: (next: string) => void
   onCategoryChange: (next: StoreCategoryFilter) => void
 }) {
   return (
     <Box
+      data-testid="store-toolbar"
       sx={{
         px: 2.5,
         pt: 1.5,
-        pb: 0.5,
+        pb: 0.75,
         flexShrink: 0,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 1,
+        display: 'grid',
+        gridTemplateColumns: {
+          xs: '1fr',
+          md: 'minmax(max-content, 1fr) minmax(300px, 520px) minmax(0, 1fr)',
+        },
+        alignItems: 'center',
+        gap: 1.5,
       }}
     >
-      <Box
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 1.5,
-          flexWrap: 'wrap',
-        }}
-      >
+      <Box sx={{ justifySelf: 'start' }}>
         <ToggleButtonGroup
           exclusive
           value={category}
@@ -451,51 +439,42 @@ function StoreToolbar({
             服务应用{counts.service > 0 ? ` (${counts.service})` : ''}
           </ToggleButton>
         </ToggleButtonGroup>
-
-        <TextField
-          size="small"
-          value={query}
-          onChange={event => onQueryChange(event.target.value)}
-          placeholder="搜索应用、简介或快捷指令…"
-          inputProps={{ 'aria-label': '搜索商店应用' }}
-          sx={{
-            ...hostTextFieldSx,
-            flex: '1 1 220px',
-            maxWidth: 320,
-            '& .MuiOutlinedInput-input': {
-              py: 0.875,
-              fontSize: '0.82rem',
-            },
-          }}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start" sx={{ mr: 0.5 }}>
-                <SearchRoundedIcon sx={{ fontSize: 17, color: 'text.secondary', opacity: 0.7 }} />
-              </InputAdornment>
-            ),
-            endAdornment: query ? (
-              <InputAdornment position="end">
-                <IconButton aria-label="清空搜索" size="small" onClick={() => onQueryChange('')} sx={{ p: 0.25 }}>
-                  <CloseRoundedIcon sx={{ fontSize: 15 }} />
-                </IconButton>
-              </InputAdornment>
-            ) : undefined,
-          }}
-        />
       </Box>
 
-      {defaultAppsDir ? (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.625, minWidth: 0 }}>
-          <FolderOutlinedIcon sx={{ fontSize: 14, color: 'text.secondary', opacity: 0.68, flexShrink: 0 }} />
-          <Typography
-            noWrap
-            sx={{ fontSize: '0.73rem', color: 'text.secondary', opacity: 0.8 }}
-            title={`默认安装位置：${defaultAppsDir}`}
-          >
-            点击卡片可查看详细介绍与历史更新日志 · 默认安装目录：{defaultAppsDir}
-          </Typography>
-        </Box>
-      ) : null}
+      <TextField
+        size="small"
+        fullWidth
+        data-testid="store-search-field"
+        value={query}
+        onChange={event => onQueryChange(event.target.value)}
+        placeholder="搜索应用、简介或快捷指令…"
+        inputProps={{ 'aria-label': '搜索商店应用' }}
+        sx={{
+          ...hostTextFieldSx,
+          justifySelf: 'center',
+          width: '100%',
+          '& .MuiOutlinedInput-input': {
+            py: 0.875,
+            fontSize: '0.82rem',
+          },
+        }}
+        InputProps={{
+          startAdornment: (
+            <InputAdornment position="start" sx={{ mr: 0.5 }}>
+              <SearchRoundedIcon sx={{ fontSize: 17, color: 'text.secondary', opacity: 0.7 }} />
+            </InputAdornment>
+          ),
+          endAdornment: query ? (
+            <InputAdornment position="end">
+              <IconButton aria-label="清空搜索" size="small" onClick={() => onQueryChange('')} sx={{ p: 0.25 }}>
+                <CloseRoundedIcon sx={{ fontSize: 15 }} />
+              </IconButton>
+            </InputAdornment>
+          ) : undefined,
+        }}
+      />
+
+      <Box aria-hidden sx={{ display: { xs: 'none', md: 'block' } }} />
     </Box>
   )
 }

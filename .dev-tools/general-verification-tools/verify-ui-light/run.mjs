@@ -395,6 +395,22 @@ async function runVerification(startedAt) {
         && !!document.querySelector('[data-testid="store-app-card-eucli-box"]')`,
       { timeoutMs: 15_000, description: '商店卡片列表加载完成' },
     )
+    const storeToolbarLayout = await evaluate(
+      connection,
+      `(() => {
+        const bar = document.querySelector('[data-testid="store-toolbar"]')?.getBoundingClientRect()
+        const search = document.querySelector('[data-testid="store-search-field"]')?.getBoundingClientRect()
+        if (!bar || !search) return null
+        return {
+          centerDiff: Math.abs((search.left + search.width / 2) - (bar.left + bar.width / 2)),
+          searchWidth: search.width,
+          hasHint: (document.querySelector('[data-testid="store-toolbar"]')?.innerText || '').includes('默认安装目录'),
+        }
+      })()`,
+    )
+    if (!storeToolbarLayout || storeToolbarLayout.centerDiff > 2 || storeToolbarLayout.searchWidth < 300 || storeToolbarLayout.hasHint) {
+      throw new VerificationError(`商店顶栏搜索框居中或精简不符合预期：${JSON.stringify(storeToolbarLayout)}`)
+    }
     const widthBeforeDrawer = await evaluate(
       connection,
       `document.querySelector('[data-testid="store-list-pane"]')?.getBoundingClientRect().width ?? 0`,
