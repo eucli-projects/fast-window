@@ -351,6 +351,11 @@ export async function dragBetweenSelectors(
   if (!coords) {
     throw new CdpError(`拖拽目标未就绪或不可见：${sourceSelector} -> ${targetSelector}`)
   }
+  if (Math.hypot(coords.x2 - coords.x1, coords.y2 - coords.y1) <= 10) {
+    throw new CdpError(
+      `拖拽起点与终点过近（可能尚未完成布局）：(${Math.round(coords.x1)},${Math.round(coords.y1)}) -> (${Math.round(coords.x2)},${Math.round(coords.y2)})`,
+    )
+  }
   await connection.send('Input.dispatchMouseEvent', {
     type: 'mouseMoved',
     x: coords.x1,
@@ -375,6 +380,10 @@ export async function dragBetweenSelectors(
       button: 'left',
       buttons: 1,
     })
+    if (i === 2) {
+      // 越过起拖阈值后等两帧 rAF，确保 Muuri 的异步 _applyStart 落稳后再继续推进拖拽位移。
+      await evaluate(connection, 'new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))')
+    }
     await sleep(stepDelayMs)
   }
   // 等浏览器跑完两帧 rAF 与一次排序心跳，避免 --disable-gpu 环境下 mouseReleased 抢先取消最后一帧拖拽位移。

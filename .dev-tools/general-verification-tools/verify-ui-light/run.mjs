@@ -170,9 +170,17 @@ async function runVerification(startedAt) {
     const waitMuuriReady = () =>
       waitForExpression(
         connection,
-        `!!document.querySelector('[data-testid="home-muuri-sortable-grid"].muuri')
-          && document.querySelectorAll('[data-testid="home-muuri-sortable-grid"] .fw-muuri-item.muuri-item-shown').length === ${initialItems}`,
-        { timeoutMs: 10_000, description: 'Muuri 拖拽网格初始化完成' },
+        `(() => {
+          const grid = document.querySelector('[data-testid="home-muuri-sortable-grid"].muuri')
+          if (!grid) return false
+          const nodes = Array.from(grid.querySelectorAll('.fw-muuri-item.muuri-item-shown'))
+          if (nodes.length !== ${initialItems}) return false
+          // Muuri 首次 layout() 异步派发；必须等所有条目脱离 (0,0) 重叠态并落位到独立槽位后再开始真实拖拽。
+          const rects = nodes.map(el => el.getBoundingClientRect())
+          if (rects.some(rect => rect.width <= 0 || rect.height <= 0)) return false
+          return rects.every((rect, idx) => idx === 0 || rect.top >= rects[idx - 1].top + rects[idx - 1].height * 0.8)
+        })()`,
+        { timeoutMs: 10_000, description: 'Muuri 拖拽网格初始化并完成首帧落位' },
       )
     const dragFirstBelowLast = async (firstId, secondId, lastId) => {
       const gridSel = '[data-testid="home-muuri-sortable-grid"]'
