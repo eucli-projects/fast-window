@@ -8,17 +8,19 @@ type HostPageHeaderProps = {
   title: string
   onBack: () => void
   translucent?: boolean
+  leftSlot?: ReactNode
   action?: ReactNode
 }
 
-export default function HostPageHeader({ title, onBack, translucent, action }: HostPageHeaderProps) {
+export default function HostPageHeader({ title, onBack, translucent, leftSlot, action }: HostPageHeaderProps) {
   return (
     <Box
       data-tauri-drag-region="true"
       sx={theme => ({
         height: 44,
         flexShrink: 0,
-        display: 'flex',
+        display: 'grid',
+        gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
         alignItems: 'center',
         gap: 1,
         px: 0.75,
@@ -28,23 +30,48 @@ export default function HostPageHeader({ title, onBack, translucent, action }: H
         WebkitAppRegion: 'drag',
       })}
     >
-      <IconButton
-        aria-label="返回"
-        size="small"
-        onClick={onBack}
+      <Box
         data-tauri-drag-region="false"
-        sx={{ ...hostButtonSx, WebkitAppRegion: 'no-drag' }}
+        sx={{
+          justifySelf: 'start',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 0.75,
+          minWidth: 0,
+          WebkitAppRegion: 'no-drag',
+        }}
       >
-        <ArrowBackRoundedIcon fontSize="small" />
-      </IconButton>
+        <IconButton
+          aria-label="返回"
+          size="small"
+          onClick={onBack}
+          data-tauri-drag-region="false"
+          sx={{ ...hostButtonSx, WebkitAppRegion: 'no-drag', flexShrink: 0 }}
+        >
+          <ArrowBackRoundedIcon fontSize="small" />
+        </IconButton>
+        {leftSlot}
+      </Box>
+
       <Typography
         variant="body2"
         color="text.secondary"
-        sx={{ flex: 1, textAlign: 'center', fontWeight: 700, userSelect: 'none', pointerEvents: 'none' }}
+        sx={{ justifySelf: 'center', textAlign: 'center', fontWeight: 700, userSelect: 'none', pointerEvents: 'none' }}
       >
         {title}
       </Typography>
-      <Box data-tauri-drag-region="false" sx={{ width: 32, height: 32, display: 'grid', placeItems: 'center', WebkitAppRegion: 'no-drag' }}>
+
+      <Box
+        data-tauri-drag-region="false"
+        sx={{
+          justifySelf: 'end',
+          width: 32,
+          height: 32,
+          display: 'grid',
+          placeItems: 'center',
+          WebkitAppRegion: 'no-drag',
+        }}
+      >
         {action}
       </Box>
     </Box>

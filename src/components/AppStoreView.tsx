@@ -18,6 +18,14 @@ import SearchRoundedIcon from '@mui/icons-material/SearchRounded'
 import { pickAppInstallDir } from '../appStore/appInstaller'
 import type { StoreAppEntry, StoreAppVersionEntry, StoreCatalog } from '../appStore/catalogTypes'
 import { loadStoreAppStates, type StoreAppState } from '../appStore/localApps'
+import {
+  addCustomStoreSource,
+  createDefaultStoreSourcesState,
+  getActiveStoreSource,
+  removeCustomStoreSource,
+  selectStoreSource,
+  type StoreSourcesState,
+} from '../appStore/storeSources'
 import { cancelStoreTask, dismissStoreTask, startStoreTask, type StoreTaskSnapshot } from '../appStore/storeTasks'
 import {
   buildStoreConfirmCopy,
@@ -27,6 +35,7 @@ import {
 import { useStoreTasks } from '../appStore/useStoreTasks'
 import { hostToast } from '../host/hostPrimitives'
 import { fetchMainStoreCatalog } from '../host/storeCatalog'
+import { loadStoreSourcesState, saveStoreSourcesState } from '../host/storeSourcesPreferences'
 import HostPageHeader from './HostPageHeader'
 import { useHostAppearance } from './hostAppearance'
 import {
@@ -38,6 +47,8 @@ import {
 import StoreAppCard from './store/StoreAppCard'
 import StoreAppDetailDrawer from './store/StoreAppDetailDrawer'
 import StoreConfirmDialog, { type StoreConfirmSelection } from './store/StoreConfirmDialog'
+import StoreSourceSwitcher from './store/StoreSourceSwitcher'
+import StoreSourcesDialog from './store/StoreSourcesDialog'
 import StoreVersionMenu from './store/StoreVersionMenu'
 
 type Props = {
@@ -66,6 +77,8 @@ function splitAppsByType(apps: StoreAppEntry[]): { desktop: StoreAppEntry[]; ser
 export default function AppStoreView(props: Props) {
   const { onBack } = props
 
+  const [sourcesState, setSourcesState] = useState<StoreSourcesState>(createDefaultStoreSourcesState)
+  const [manageSourcesOpen, setManageSourcesOpen] = useState(false)
   const [catalog, setCatalog] = useState<StoreCatalog | null>(null)
   const [localApps, setLocalApps] = useState<Map<string, StoreAppState>>(new Map())
   const [loading, setLoading] = useState(false)
@@ -96,7 +109,7 @@ export default function AppStoreView(props: Props) {
 
   const tasks = useStoreTasks(onTaskFinished)
 
-  const refresh = useCallback(async () => {
+  const loadCatalogForUrl = useCallback(async (url: string) => {
     const requestId = ++requestSeqRef.current
     abortRef.current?.abort()
     const ac = new AbortController()
@@ -105,7 +118,7 @@ export default function AppStoreView(props: Props) {
     setLoading(true)
     setError('')
     try {
-      const next = await fetchMainStoreCatalog(ac.signal)
+      const next = await fetchMainStoreCatalog(url, ac.signal)
       if (requestId !== requestSeqRef.current) return
       setCatalog(next)
       await refreshLocalState(next.apps.map(item => item.id))
@@ -121,8 +134,59 @@ export default function AppStoreView(props: Props) {
   }, [refreshLocalState])
 
   useEffect(() => {
-    void refresh()
-  }, [refresh])
+    let active = true
+    void loadStoreSourcesState().then(loaded => {
+      if (!active) return
+      setSourcesState(loaded)
+      void loadCatalogForUrl(getActiveStoreSource(loaded).url)
+    })
+    return () => {
+      active = false
+    }
+  }, [loadCatalogForUrl])
+
+  const persistSources = useCallback((next: StoreSourcesState) => {
+    void saveStoreSourcesState(next).catch((e: any) => {
+      toast(String(e?.message || e || '保存商店配置失败'))
+    })
+  }, [])
+
+  const handleSelectSource = useCallback((sourceId: string) => {
+    const next = selectStoreSource(sourcesState, sourceId)
+    if (next === sourcesState) return
+    setSourcesState(next)
+    setSelectedAppId(null)
+    setVersionMenu(null)
+    persistSources(next)
+    void loadCatalogForUrl(getActiveStoreSource(next).url)
+  }, [loadCatalogForUrl, persistSources, sourcesState])
+
+  const handleAddSource = useCallback(async (input: { name: string; url: string }) => {
+    const result = addCustomStoreSource(sourcesState, input)
+    if (!result.ok) return result
+    setSourcesState(result.state)
+    await saveStoreSourcesState(result.state)
+    toast(`已添加商店「${result.added.name}」`)
+    return { ok: true as const }
+  }, [sourcesState])
+
+  const handleRemoveSource = useCallback((sourceId: string) => {
+    const next = removeCustomStoreSource(sourcesState, sourceId)
+    if (next === sourcesState) return
+    const activeChanged = next.activeId !== sourcesState.activeId
+    setSourcesState(next)
+    persistSources(next)
+    if (activeChanged) {
+      setSelectedAppId(null)
+      setVersionMenu(null)
+      void loadCatalogForUrl(getActiveStoreSource(next).url)
+    }
+  }, [loadCatalogForUrl, persistSources, sourcesState])
+
+  const handleTestSourceUrl = useCallback(async (url: string) => {
+    const probed = await fetchMainStoreCatalog(url)
+    return { appCount: probed.apps.length }
+  }, [])
 
   const handleCancel = useCallback(async (appId: string) => {
     try {
@@ -171,6 +235,7 @@ export default function AppStoreView(props: Props) {
     }
   }
 
+  const activeSource = useMemo(() => getActiveStoreSource(sourcesState), [sourcesState])
   const allApps = catalog?.apps ?? []
   const counts = useMemo(() => {
     const split = splitAppsByType(allApps)
@@ -191,8 +256,21 @@ export default function AppStoreView(props: Props) {
         title="应用商店"
         onBack={onBack}
         translucent={hostAppearance.glassEnabled}
+        leftSlot={(
+          <StoreSourceSwitcher
+            state={sourcesState}
+            disabled={loading}
+            onSelectSource={handleSelectSource}
+            onOpenManage={() => setManageSourcesOpen(true)}
+          />
+        )}
         action={(
-          <IconButton aria-label="刷新" size="small" onClick={() => void refresh()} disabled={loading}>
+          <IconButton
+            aria-label="刷新"
+            size="small"
+            onClick={() => void loadCatalogForUrl(activeSource.url)}
+            disabled={loading}
+          >
             <RefreshRoundedIcon fontSize="small" />
           </IconButton>
         )}
@@ -272,6 +350,16 @@ export default function AppStoreView(props: Props) {
         localState={confirm ? localApps.get(confirm.item.id) : undefined}
         onClose={() => setConfirm(null)}
         onConfirm={() => void doConfirm()}
+      />
+
+      <StoreSourcesDialog
+        open={manageSourcesOpen}
+        state={sourcesState}
+        onClose={() => setManageSourcesOpen(false)}
+        onTestUrl={handleTestSourceUrl}
+        onAddSource={handleAddSource}
+        onSelectSource={handleSelectSource}
+        onRemoveSource={handleRemoveSource}
       />
     </Box>
   )

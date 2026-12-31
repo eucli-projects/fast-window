@@ -5,9 +5,12 @@ import { buildPreviewStoreDemoCatalog, isBrowserDirectStoreDemoEnabled } from '.
 
 const STORE_CATALOG_FETCH_TIMEOUT_MS = 25_000
 
-export function fetchMainStoreCatalog(signal?: AbortSignal): Promise<StoreCatalog> {
-  if (isBrowserDirectStoreDemoEnabled()) {
+export function fetchMainStoreCatalog(
+  url = DEFAULT_APP_STORE_CATALOG_URL,
+  signal?: AbortSignal,
+): Promise<StoreCatalog> {
+  if (url === DEFAULT_APP_STORE_CATALOG_URL && isBrowserDirectStoreDemoEnabled()) {
     return Promise.resolve(buildPreviewStoreDemoCatalog())
   }
-  return fetchStoreCatalog(DEFAULT_APP_STORE_CATALOG_URL, STORE_CATALOG_FETCH_TIMEOUT_MS, signal)
+  return fetchStoreCatalog(url, STORE_CATALOG_FETCH_TIMEOUT_MS, signal)
 }

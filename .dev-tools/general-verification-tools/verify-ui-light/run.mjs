@@ -8,6 +8,7 @@
  *
  * 纯 Node ESM，零第三方依赖。
  */
+import http from 'node:http'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -95,6 +96,7 @@ async function runVerification(startedAt) {
   let browser = null
   let connection = null
   let diagnostics = null
+  let customStoreServer = null
   let keepOnFailure = false
   const report = {
     sessionId: session.id,
@@ -556,6 +558,110 @@ async function runVerification(startedAt) {
     pass('store history version picker', 'menu + rollback confirm + drawer close verified')
     report.steps.push({ step: 'store-redesign-and-history', status: 'pass' })
 
+    // 多商店源闭环验证：测试连接 -> 添加自定义商店 -> 切换拉取自定义目录 -> 删除后自动回落官方商店
+    const customStorePort = session.trackPort(await reserveLoopbackPort())
+    const customCatalogJson = JSON.stringify({
+      catalogVersion: 2,
+      generatedAt: '2026-12-31T12:00:00Z',
+      apps: [
+        {
+          type: 'desktop-app',
+          id: 'custom-lab-tool',
+          name: '实验室工具',
+          description: '来自自定义商店源的测试应用',
+          version: '1.0.0',
+          icon: {
+            type: 'data',
+            dataUrl: 'data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2232%22%20height%3D%2232%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20fill%3D%22%236750A4%22%2F%3E%3C%2Fsvg%3E',
+          },
+          platforms: {
+            windows: {
+              downloadUrl: 'https://example.test/custom-lab-tool-1.0.0.zip',
+              sha256: 'a'.repeat(64),
+              sizeBytes: 1_048_576,
+            },
+          },
+        },
+      ],
+    })
+    customStoreServer = http.createServer((req, res) => {
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      res.setHeader('Cache-Control', 'no-store')
+      if (req.url === '/catalog.json') {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+        res.end(customCatalogJson)
+        return
+      }
+      res.writeHead(404)
+      res.end('not found')
+    })
+    await new Promise(resolve => customStoreServer.listen(customStorePort, '127.0.0.1', resolve))
+    const customStoreUrl = `http://127.0.0.1:${customStorePort}/catalog.json`
+
+    await waitForExpression(
+      connection,
+      `(document.querySelector('[data-testid="store-source-select"]')?.innerText || '').includes('官方商店')`,
+      { timeoutMs: 10_000, description: '顶栏默认展示官方商店下拉框' },
+    )
+    await clickByAriaLabel(connection, '管理商店源')
+    await waitForExpression(
+      connection,
+      `!!document.querySelector('[data-testid="store-sources-dialog"]')`,
+      { timeoutMs: 10_000, description: '点击加号弹出商店源管理模态窗' },
+    )
+    await setInputByAriaLabel(connection, '商店链接', customStoreUrl)
+    await setInputByAriaLabel(connection, '商店名称', '实验室自建商店')
+    await evaluate(
+      connection,
+      `document.querySelector('[data-testid="store-source-test-btn"]')?.click()`,
+    )
+    await waitForExpression(
+      connection,
+      `(document.querySelector('[data-testid="store-sources-dialog"]')?.innerText || '').includes('连接正常 · 检测到 1 款应用')`,
+      { timeoutMs: 10_000, description: '点击测试校验自定义商店链接连通成功' },
+    )
+    await evaluate(
+      connection,
+      `document.querySelector('[data-testid="store-source-add-btn"]')?.click()`,
+    )
+    await waitForExpression(
+      connection,
+      `!!document.querySelector('[data-testid^="store-source-use-custom-"]')
+        && (document.querySelector('[data-testid="store-sources-dialog"]')?.innerText || '').includes('实验室自建商店')`,
+      { timeoutMs: 10_000, description: '添加自定义商店后出现在已注册列表' },
+    )
+    await evaluate(
+      connection,
+      `document.querySelector('[data-testid^="store-source-use-custom-"]')?.click()`,
+    )
+    await waitForExpression(
+      connection,
+      `!!document.querySelector('[data-testid="store-app-card-custom-lab-tool"]')
+        && (document.querySelector('[data-testid="store-source-select"]')?.innerText || '').includes('实验室自建商店')`,
+      { timeoutMs: 10_000, description: '切换至自定义商店后加载该商店目录' },
+    )
+    await evaluate(
+      connection,
+      `document.querySelector('[data-testid^="store-source-delete-custom-"]')?.click()`,
+    )
+    await waitForExpression(
+      connection,
+      `!document.querySelector('[data-testid^="store-source-delete-custom-"]')
+        && !!document.querySelector('[data-testid="store-app-card-agent-deck"]')
+        && (document.querySelector('[data-testid="store-source-select"]')?.innerText || '').includes('官方商店')`,
+      { timeoutMs: 10_000, description: '删除当前自定义商店后自动回落官方商店' },
+    )
+    await clickByAriaLabel(connection, '关闭商店源管理')
+    await waitForExpression(
+      connection,
+      `!document.querySelector('[data-testid="store-sources-dialog"]')`,
+      { timeoutMs: 10_000, description: '关闭商店源管理模态窗' },
+    )
+    await new Promise(resolve => customStoreServer.close(resolve))
+    customStoreServer = null
+    pass('multi-store sources', 'test + add + switch + delete fallback verified')
+    report.steps.push({ step: 'multi-store-sources', status: 'pass' })
+
     // 宿主定期更新徽章 + 应用更新转圈动效预览链路：
     const previewUrl = `${baseUrl}?previewHostUpdate=1.11.0&previewAppUpdating=browser-direct-demo`
     await navigate(connection, previewUrl, { timeoutMs: 30_000 })
@@ -658,6 +764,7 @@ async function runVerification(startedAt) {
   } finally {
     diagnostics?.dispose()
     connection?.close()
+    if (customStoreServer) await new Promise(resolve => customStoreServer.close(resolve))
     if (browser) await browser.close()
     await session.close({ keepDir: keepOnFailure, verifyPorts: false })
   }

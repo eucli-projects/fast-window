@@ -3,9 +3,12 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { ThemeProvider } from '@mui/material/styles'
 import { describe, expect, it, vi } from 'vitest'
 import type { StoreAppEntry } from '../../appStore/catalogTypes'
+import { addCustomStoreSource, createDefaultStoreSourcesState } from '../../appStore/storeSources'
 import { appTheme } from '../../theme'
 import StoreAppCard from './StoreAppCard'
 import StoreAppDetailDrawer from './StoreAppDetailDrawer'
+import StoreSourceSwitcher from './StoreSourceSwitcher'
+import { SourceListItem } from './StoreSourcesDialog'
 
 const SHA = 'f'.repeat(64)
 
@@ -215,5 +218,90 @@ describe('商店右侧挤压详情侧栏 StoreAppDetailDrawer', () => {
       }),
     )
     expect(html).not.toContain('data-testid="store-detail-drawer"')
+  })
+})
+
+describe('多商店源顶栏切换器与管理弹窗', () => {
+  it('StoreSourceSwitcher 渲染当前商店下拉与右侧加号按钮，点击加号打开管理弹窗', () => {
+    const onOpenManage = vi.fn()
+    const state = createDefaultStoreSourcesState()
+    const html = renderWithTheme(
+      createElement(StoreSourceSwitcher, {
+        state,
+        disabled: false,
+        onSelectSource: () => {},
+        onOpenManage,
+      }),
+    )
+    expect(html).toContain('官方商店')
+    expect(html).toContain('aria-label="管理商店源"')
+
+    const tree = StoreSourceSwitcher({
+      state,
+      disabled: false,
+      onSelectSource: () => {},
+      onOpenManage,
+    })
+    const addBtns = findElements(tree, el => el.props['data-testid'] === 'store-source-manage-btn')
+    expect(addBtns).toHaveLength(1)
+    addBtns[0].props.onClick?.()
+    expect(onOpenManage).toHaveBeenCalledTimes(1)
+  })
+
+  it('SourceListItem 正确展示官方内置项（不可删除）与自定义源切换/删除交互', () => {
+    const added = addCustomStoreSource(createDefaultStoreSourcesState(), {
+      name: '团队内测商店',
+      url: 'https://team.example.test/catalog.json',
+    })
+    expect(added.ok).toBe(true)
+    if (!added.ok) return
+
+    const officialHtml = renderWithTheme(
+      createElement(SourceListItem, {
+        source: added.state.sources[0],
+        active: true,
+        onSelect: () => {},
+        onRemove: () => {},
+      }),
+    )
+    expect(officialHtml).toContain('官方商店')
+    expect(officialHtml).toContain('内置')
+    expect(officialHtml).toContain('当前使用')
+    expect(officialHtml).not.toContain('data-testid="store-source-delete-official"')
+
+    const customHtml = renderWithTheme(
+      createElement(SourceListItem, {
+        source: added.added,
+        active: false,
+        onSelect: () => {},
+        onRemove: () => {},
+      }),
+    )
+    expect(customHtml).toContain('团队内测商店')
+    expect(customHtml).toContain('切换')
+    expect(customHtml).toContain(`data-testid="store-source-delete-${added.added.id}"`)
+
+    const onSelectCustom = vi.fn()
+    const onRemoveCustom = vi.fn()
+    const customTree = SourceListItem({
+      source: added.added,
+      active: false,
+      onSelect: onSelectCustom,
+      onRemove: onRemoveCustom,
+    })
+    const useBtns = findElements(
+      customTree,
+      el => el.props['data-testid'] === `store-source-use-${added.added.id}`,
+    )
+    const deleteBtns = findElements(
+      customTree,
+      el => el.props['data-testid'] === `store-source-delete-${added.added.id}`,
+    )
+    expect(useBtns).toHaveLength(1)
+    expect(deleteBtns).toHaveLength(1)
+    useBtns[0].props.onClick?.()
+    deleteBtns[0].props.onClick?.()
+    expect(onSelectCustom).toHaveBeenCalledTimes(1)
+    expect(onRemoveCustom).toHaveBeenCalledTimes(1)
   })
 })
