@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore } from 'react'
-import { Box, Button, Chip, FormControlLabel, Stack, Switch, TextField, Typography } from '@mui/material'
+import { Box, Button, Stack, Switch, TextField, Typography } from '@mui/material'
 import {
   applyCliControlStatus,
   clearCliControlToken,
@@ -14,22 +14,29 @@ import {
 } from '../host/cliControl'
 import { hostToast } from '../host/hostPrimitives'
 import { hostButtonSx, hostTextFieldSx } from './hostUiStyles'
+import {
+  SettingCardHeader,
+  SettingStatusBadge,
+  settingInsetTraySx,
+  settingMonoSx,
+  type StatusTone,
+} from './settings/settingsUiParts'
 
 type HostCliControlPanelProps = {
   panelSx: (theme: any) => any
 }
 
-function chipMeta(status: CliControlStatusView | null): {
-  color: 'success' | 'error' | 'default'
+function statusMeta(status: CliControlStatusView | null): {
+  tone: StatusTone
   label: string
 } {
-  if (!status) return { color: 'default', label: '加载中' }
+  if (!status) return { tone: 'default', label: '加载中' }
   if (status.listening) {
     const port = status.activePort ?? status.port
-    return { color: 'success', label: `运行中 ${formatCliControlEndpoint(port)}` }
+    return { tone: 'success', label: `运行中 ${formatCliControlEndpoint(port)}` }
   }
-  if (status.error) return { color: 'error', label: '启动失败' }
-  return { color: 'default', label: '未开启' }
+  if (status.error) return { tone: 'error', label: '启动失败' }
+  return { tone: 'default', label: '未开启' }
 }
 
 function portHelperText(status: CliControlStatusView | null): string {
@@ -58,28 +65,57 @@ function CliControlPortRow({
   const portDirty = status ? Number(displayedPort.trim()) !== status.port : false
 
   return (
-    <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
-      <TextField
-        size="small"
-        label="监听端口"
-        value={displayedPort}
-        onChange={event => onChange(event.target.value)}
-        disabled={locked}
-        error={displayedPort.trim() !== '' && !portValid}
-        helperText={portHelperText(status)}
-        inputProps={{ 'aria-label': '命令行控制服务端口' }}
-        sx={{ ...hostTextFieldSx, minWidth: 180 }}
-      />
-      <Button
-        size="small"
-        variant="text"
-        disabled={locked || !portDirty || !portValid}
-        onClick={onSave}
-        sx={{ ...hostButtonSx, mt: 0.25 }}
+    <Box sx={settingInsetTraySx}>
+      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontWeight: 600, mb: 0.75 }}>
+        监听端口
+      </Typography>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+        <TextField
+          size="small"
+          value={displayedPort}
+          onChange={event => onChange(event.target.value)}
+          disabled={locked}
+          error={displayedPort.trim() !== '' && !portValid}
+          placeholder="47821"
+          inputProps={{ 'aria-label': '命令行控制服务端口' }}
+          sx={{
+            ...hostTextFieldSx,
+            minWidth: 160,
+            flex: '1 1 180px',
+            '& .MuiOutlinedInput-root': {
+              ...hostTextFieldSx['& .MuiOutlinedInput-root'],
+              bgcolor: '#FFFFFF',
+              '&:hover': { bgcolor: '#FFFFFF' },
+            },
+            '& input': { ...settingMonoSx },
+          }}
+        />
+        <Button
+          size="small"
+          variant="text"
+          disabled={locked || !portDirty || !portValid}
+          onClick={onSave}
+          sx={{
+            ...hostButtonSx,
+            height: 36,
+            '&.MuiButton-text': {
+              ...hostButtonSx['&.MuiButton-text'],
+              bgcolor: '#FFFFFF',
+              '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.82)' },
+            },
+          }}
+        >
+          保存端口
+        </Button>
+      </Stack>
+      <Typography
+        variant="caption"
+        color={displayedPort.trim() !== '' && !portValid ? 'error' : 'text.secondary'}
+        sx={{ display: 'block', mt: 0.75 }}
       >
-        保存端口
-      </Button>
-    </Stack>
+        {portHelperText(status)}
+      </Typography>
+    </Box>
   )
 }
 
@@ -102,24 +138,44 @@ function CliControlTokenSection({
   const label = authEnabled ? `已启用（${status?.tokenPreview ?? ''}）` : '未启用（本机回环免密）'
 
   return (
-    <>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-        <Typography variant="caption" color="text.secondary">
-          鉴权令牌：{label}
-        </Typography>
-        <Button size="small" variant="outlined" disabled={busy || !status} onClick={onGenerate} sx={hostButtonSx}>
-          {authEnabled ? '重置令牌' : '生成令牌'}
-        </Button>
-        {authEnabled ? (
-          <Button size="small" variant="text" color="warning" disabled={busy} onClick={onClear} sx={hostButtonSx}>
-            清除令牌
+    <Box sx={theme => ({ ...settingInsetTraySx(theme), display: 'flex', flexDirection: 'column', gap: 1 })}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+          <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+            鉴权令牌
+          </Typography>
+          <Typography variant="caption" color="text.secondary" sx={authEnabled ? settingMonoSx : undefined}>
+            {label}
+          </Typography>
+        </Box>
+        <Stack direction="row" spacing={0.75}>
+          <Button
+            size="small"
+            variant="text"
+            disabled={busy || !status}
+            onClick={onGenerate}
+            sx={{
+              ...hostButtonSx,
+              '&.MuiButton-text': {
+                ...hostButtonSx['&.MuiButton-text'],
+                bgcolor: '#FFFFFF',
+                '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.82)' },
+              },
+            }}
+          >
+            {authEnabled ? '重置令牌' : '生成令牌'}
           </Button>
-        ) : null}
+          {authEnabled ? (
+            <Button size="small" variant="text" color="warning" disabled={busy} onClick={onClear} sx={hostButtonSx}>
+              清除令牌
+            </Button>
+          ) : null}
+        </Stack>
       </Stack>
 
       {freshToken ? (
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-          <Typography variant="caption" sx={{ fontFamily: 'monospace', wordBreak: 'break-all' }}>
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          <Typography variant="caption" sx={{ ...settingMonoSx, wordBreak: 'break-all', color: 'text.primary' }}>
             新令牌：{freshToken}
           </Typography>
           <Button size="small" variant="text" onClick={onCopy} sx={hostButtonSx}>
@@ -127,7 +183,7 @@ function CliControlTokenSection({
           </Button>
         </Stack>
       ) : null}
-    </>
+    </Box>
   )
 }
 
@@ -139,7 +195,7 @@ export default function HostCliControlPanel({ panelSx }: HostCliControlPanelProp
   const [freshToken, setFreshToken] = useState<string | null>(null)
 
   const displayedPort = portDraft ?? (status ? String(status.port) : '')
-  const chip = chipMeta(status)
+  const badge = statusMeta(status)
   const toggleDisabled = busy || !status || status.pinnedByLaunchConfig
 
   async function runAction(action: () => Promise<void>, fallbackError: string) {
@@ -199,31 +255,19 @@ export default function HostCliControlPanel({ panelSx }: HostCliControlPanelProp
   }
 
   return (
-    <Box sx={theme => ({ ...panelSx(theme), display: 'flex', flexDirection: 'column', gap: 1 })}>
-      <Box>
-        <Typography variant="body2" sx={{ fontWeight: 700 }}>
-          命令行控制服务（FastWindow CLI / fwin）
-        </Typography>
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-          开启后开放本机回环 HTTP 控制面，支持正式版使用 fwin 命令行与 AI 代理管理应用、快捷命令、商店、服务配置与宿主设置。
-        </Typography>
-      </Box>
-
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-        <FormControlLabel
-          sx={{ m: 0 }}
-          control={
-            <Switch
-              checked={Boolean(status?.enabled)}
-              disabled={toggleDisabled}
-              onChange={event => onToggleEnabled(event.target.checked)}
-              inputProps={{ 'aria-label': '命令行控制服务' }}
-            />
-          }
-          label={status?.enabled ? '已开启' : '已关闭'}
+    <Box sx={theme => ({ ...panelSx(theme), display: 'flex', flexDirection: 'column', gap: 1.25 })}>
+      <SettingCardHeader
+        title="命令行控制服务（FastWindow CLI / fwin）"
+        description="开启后开放本机回环 HTTP 控制面，供 fwin 命令行与代理管理应用、商店与宿主设置。"
+      >
+        <SettingStatusBadge tone={badge.tone} label={badge.label} title={status?.error} showDot mono={Boolean(status?.listening)} />
+        <Switch
+          checked={Boolean(status?.enabled)}
+          disabled={toggleDisabled}
+          onChange={event => onToggleEnabled(event.target.checked)}
+          inputProps={{ 'aria-label': '命令行控制服务' }}
         />
-        <Chip size="small" variant="outlined" color={chip.color} label={chip.label} title={status?.error} />
-      </Stack>
+      </SettingCardHeader>
 
       <CliControlPortRow
         status={status}

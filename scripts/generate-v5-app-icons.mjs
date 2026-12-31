@@ -23,7 +23,7 @@ function usage() {
     '  node scripts/generate-v5-app-icons.mjs <source-icon.svg> <app-dir>',
     '',
     'Example:',
-    '  node scripts/generate-v5-app-icons.mjs plugins/bookmarks/assets/icon.svg apps/bookmarks',
+    '  node scripts/generate-v5-app-icons.mjs assets/icon.svg apps/bookmarks',
   ].join('\n')
 }
 

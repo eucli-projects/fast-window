@@ -43,7 +43,7 @@ import {
 } from '../../common/host-harness/runtime.mjs'
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url)
-const SEARCH_LABEL = '搜索应用或插件'
+const SEARCH_LABEL = '搜索应用'
 const DEFAULT_SEED = 20261212
 const DEFAULT_STEPS = 30
 const MAX_STEPS = 200
@@ -54,7 +54,7 @@ const VIEW_TARGETS = [
   { label: '应用商店', title: '应用商店' },
   { label: '后台管理', title: '后台管理' },
 ]
-const SETTINGS_TABS = ['常规', '外观', '数据', '插件管理', '应用注册', '快捷键', 'WebView', '关于']
+const SETTINGS_TABS = ['常规', '外观', '数据', '应用注册', '快捷键', '关于']
 const SEARCH_CORPUS = [
   '',
   'ledger',
@@ -164,10 +164,10 @@ const INSPECT_EXPRESSION = `(() => {
       .map(node => (node.textContent || '').trim())
       .filter(Boolean),
     activeTab: ((document.querySelector('[role="tab"][aria-selected="true"]') || {}).textContent || '').trim(),
-    itemIds: Array.from(document.querySelectorAll('[data-plugin-id]'))
-      .map(node => node.getAttribute('data-plugin-id'))
+    itemIds: Array.from(document.querySelectorAll('[data-home-item-id]'))
+      .map(node => node.getAttribute('data-home-item-id'))
       .filter(Boolean),
-    hasEmptyState: text.includes('没有找到应用或插件'),
+    hasEmptyState: text.includes('没有找到应用'),
   }
 })()`
 
@@ -232,8 +232,8 @@ async function pressEscape(connection) {
 
 async function clickItemById(connection, itemId) {
   const clicked = await evaluate(connection, `(() => {
-    const node = Array.from(document.querySelectorAll('[data-plugin-id]'))
-      .find(candidate => candidate.getAttribute('data-plugin-id') === ${JSON.stringify(itemId)})
+    const node = Array.from(document.querySelectorAll('[data-home-item-id]'))
+      .find(candidate => candidate.getAttribute('data-home-item-id') === ${JSON.stringify(itemId)})
     if (!node) return false
     node.click()
     return true
@@ -374,21 +374,6 @@ function buildActionTable(context) {
       return `item=${itemId}`
     },
 
-    async openImportDialog(connection, state) {
-      if (!state.hasSearch) await returnHome(connection)
-      await clickByAriaLabel(connection, '导入插件')
-      await waitForExpression(connection, `!!document.querySelector('[role="dialog"]')`, {
-        timeoutMs: 10_000,
-        description: '导入插件对话框打开',
-      })
-      await sleep(STEP_SETTLE_MS)
-      const after = await inspect(connection)
-      if (!after.dialogTitle.includes('导入插件')) {
-        throw new VerificationError(`对话框标题不是导入插件：${after.dialogTitle}`)
-      }
-      return 'dialog=导入插件'
-    },
-
     async closeDialog(connection) {
       await pressEscape(connection)
       await waitForExpression(connection, `!document.querySelector('[role="dialog"]')`, {
@@ -458,7 +443,6 @@ function chooseAction(state, random) {
       { action: 'openView', weight: 3 },
       { action: 'openRegistration', weight: 1 },
       { action: 'clickEntry', weight: 2 },
-      { action: 'openImportDialog', weight: 1 },
       { action: 'refresh', weight: 1 },
     ],
     random,

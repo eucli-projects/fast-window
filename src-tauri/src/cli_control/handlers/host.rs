@@ -113,7 +113,6 @@ pub(crate) fn handle_info(app: &AppHandle) -> ApiResult {
         "instance": crate::launch_config::current().instance(),
         "dataDir": crate::app_data_dir(app).to_string_lossy().to_string(),
         "appsDir": crate::app_apps_dir(app).to_string_lossy().to_string(),
-        "pluginsDir": crate::app_plugins_dir(app).to_string_lossy().to_string(),
         "cliControl": control,
     }))
 }

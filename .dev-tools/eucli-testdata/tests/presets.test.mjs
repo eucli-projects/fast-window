@@ -34,7 +34,6 @@ test('minimal：只铺合法基底与空注册表', (t) => {
   assert.equal(config.autoStart, false)
   assert.equal(typeof config.wakeShortcut, 'string')
   assert.ok(config.mainWindowBounds.width >= 200)
-  assert.ok(config.browserWindowBounds.height >= 200)
   assert.deepEqual(readJson(registryPath(out)), [])
 
   const appsDir = path.join(out, 'apps')
@@ -106,8 +105,6 @@ test('showcase：应用包、登记记录与宿主偏好全部符合真实契约
   const config = readJson(appJsonPath(out))
   assert.equal(config.mainWindowFocusMode, 'normal')
   assert.equal(config.devConsolePort, 47821)
-  assert.equal(config.webview.video.defaultRate, 1.25)
-  assert.equal(config.webview.video.maxRate, 4)
 
   const wallpaper = readJson(path.join(out, 'data', '__app', 'storage', 'wallpaper.json'))
   assert.equal(wallpaper.enabled, true)

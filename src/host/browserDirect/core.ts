@@ -15,11 +15,3 @@ export function invoke<T>(command: string, args?: InvokeArgs): Promise<T> {
 export function convertFileSrc(path: string, protocol = 'asset'): string {
   return `http://${protocol}.localhost/${encodeURIComponent(path)}`
 }
-
-/**
- * 插件网关会构造 `Channel` 并通过 `invoke` 传入。
- * 直连档没有真实通道，保留最小可构造形状即可。
- */
-export class Channel<T = unknown> {
-  onmessage: ((message: T) => void) | null = null
-}

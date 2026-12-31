@@ -114,7 +114,7 @@ export async function findHostMainCdpConnection(cdpPort, { timeoutMs = 20_000 } 
         connection = await attachPageTarget(target)
         await waitForExpression(
           connection,
-          `document.readyState === 'complete' && !!document.querySelector('input[aria-label="搜索应用或插件"]')`,
+          `document.readyState === 'complete' && !!document.querySelector('input[aria-label="搜索应用"]')`,
           { timeoutMs: 4_000, intervalMs: 100, description: '宿主主页挂载' },
         )
         return { target, connection }
@@ -150,9 +150,9 @@ export async function clearCapturedToasts(connection) {
   await evaluate(connection, `(() => { window.__fwCapturedToasts = [] })()`)
 }
 
-export async function clickHomeListItem(connection, pluginId) {
+export async function clickHomeListItem(connection, itemId) {
   const clicked = await evaluate(connection, `(() => {
-    const el = document.querySelector('[data-plugin-id=' + ${JSON.stringify(JSON.stringify(pluginId))} + ']')
+    const el = document.querySelector('[data-home-item-id=' + ${JSON.stringify(JSON.stringify(itemId))} + ']')
     if (!el) return false
     el.scrollIntoView({ block: 'center' })
     const rect = el.getBoundingClientRect()
@@ -167,7 +167,7 @@ export async function clickHomeListItem(connection, pluginId) {
     el.dispatchEvent(new PointerEvent('pointerup', { ...init, buttons: 0 }))
     return true
   })()`)
-  assertCondition(clicked === true, `未能在宿主主页找到并点击条目：${pluginId}`)
+  assertCondition(clicked === true, `未能在宿主主页找到并点击条目：${itemId}`)
 }
 
 export async function waitForCapturedToast(connection, description, { timeoutMs = 4_000 } = {}) {

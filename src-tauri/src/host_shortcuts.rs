@@ -9,7 +9,6 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 #[cfg(target_os = "windows")]
 use crate::auto_start;
-use crate::browser_stack::*;
 use crate::config_store::{app_config_path, read_app_config_map, update_app_config_map};
 use crate::host_primitives::emit_toast;
 use crate::wake_logic;
@@ -134,34 +133,13 @@ pub(crate) fn load_wake_shortcut(app: &tauri::AppHandle) -> (Shortcut, String) {
     }
 }
 
-pub(crate) fn browser_ui_get_mode(app: &tauri::AppHandle) -> wake_logic::UiMode {
-    let state = app.state::<BrowserWindowState>();
-    state
-        .ui_mode
-        .lock()
-        .ok()
-        .map(|g| *g)
-        .unwrap_or(wake_logic::UiMode::Hidden)
-}
-
-pub(crate) fn browser_ui_set_mode(app: &tauri::AppHandle, mode: wake_logic::UiMode) {
-    let state = app.state::<BrowserWindowState>();
-    let _ = state.ui_mode.lock().map(|mut g| {
-        *g = mode;
-    });
-}
-
 pub(crate) fn show_main_window(app: &tauri::AppHandle) {
-    // 强制不变量：主窗口与浏览栈不允许同时可见。
-    // 任何入口（托盘菜单/窗口事件/命令）只要要显示主窗口，就先把浏览栈隐藏起来。
-    browser_stack_hide(app);
     if let Some(window) = app.get_webview_window("main") {
         let state = app.state::<WindowState>();
         restore_bounds_or_center(&window, &state);
         let _ = window.show();
         let _ = window.set_focus();
     }
-    browser_ui_set_mode(app, wake_logic::UiMode::MainVisible);
 }
 
 pub(crate) fn focus_main_window(app: &tauri::AppHandle) {
@@ -178,16 +156,9 @@ pub(crate) fn hide_main_window(app: &tauri::AppHandle) {
         let _ = window.set_position(tauri::PhysicalPosition::new(-10000, -10000));
         let _ = window.hide();
     }
-    browser_ui_set_mode(app, wake_logic::UiMode::Hidden);
 }
 
 pub(crate) fn handle_wake_shortcut(app: &tauri::AppHandle) {
-    let state = app.state::<BrowserWindowState>();
-    let mode = browser_ui_get_mode(app);
-    let browser_active = state.active.lock().ok().map(|g| *g).unwrap_or(false);
-    let browser_exists = browser_stack_exists(app);
-    let browser_visible = browser_exists && browser_stack_is_visible(app);
-    let browser_focused = browser_exists && browser_stack_is_focused(app);
     let main_window = app.get_webview_window("main");
     let main_visible = main_window
         .as_ref()
@@ -198,13 +169,8 @@ pub(crate) fn handle_wake_shortcut(app: &tauri::AppHandle) {
         .and_then(|w| w.is_focused().ok())
         .unwrap_or(false);
 
-    let (next_mode, action) = wake_logic::decide(
+    let (_next_mode, action) = wake_logic::decide(
         wake_logic::Snapshot {
-            mode,
-            browser_active,
-            browser_exists,
-            browser_visible,
-            browser_focused,
             main_visible,
             main_focused,
         },
@@ -212,27 +178,16 @@ pub(crate) fn handle_wake_shortcut(app: &tauri::AppHandle) {
     );
 
     match action {
-        wake_logic::WakeAction::ShowBrowser => {
-            hide_main_window(app);
-            browser_stack_show(app);
-        }
-        wake_logic::WakeAction::HideBrowser => {
-            browser_stack_hide(app);
-            hide_main_window(app);
-        }
-        wake_logic::WakeAction::ShowMain => {
-            browser_stack_hide(app);
+        wake_logic::WakeAction::Show => {
             show_main_window(app);
         }
-        wake_logic::WakeAction::FocusMain => {
+        wake_logic::WakeAction::Focus => {
             focus_main_window(app);
         }
-        wake_logic::WakeAction::HideMain => {
+        wake_logic::WakeAction::Hide => {
             hide_main_window(app);
         }
     }
-
-    browser_ui_set_mode(app, next_mode);
 }
 
 

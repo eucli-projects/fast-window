@@ -419,14 +419,14 @@ func inspectTextHygiene(absPath, relSlash string) []toolutil.Finding {
 	}
 	var findings []toolutil.Finding
 	isMetaTest := strings.HasSuffix(relSlash, "_test.go") && strings.Contains(relSlash, "verify-test-system")
-	isTestFile := strings.HasSuffix(relSlash, "_test.go") || strings.HasSuffix(relSlash, ".test.mjs") || strings.HasSuffix(relSlash, ".test.ts")
-	// Retired legacy reference plugin under plugins/hypercortex/ legitimately contains its own
-	// plugin identifier and wiki-link placeholder tokens (see docs/development.md).
-	isRetiredLegacyNotePlugin := strings.HasPrefix(relSlash, "plugins/hypercortex/")
+	isTestFile := strings.HasSuffix(relSlash, "_test.go") ||
+		strings.HasSuffix(relSlash, ".test.mjs") ||
+		strings.HasSuffix(relSlash, ".test.ts") ||
+		strings.HasSuffix(relSlash, ".test.tsx")
 
 	for idx, line := range strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n") {
 		lineNo := idx + 1
-		if !isMetaTest && !isRetiredLegacyNotePlugin {
+		if !isMetaTest {
 			for _, tok := range privateKBTokens {
 				if strings.Contains(line, tok) {
 					rule := "STR-01"

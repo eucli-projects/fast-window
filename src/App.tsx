@@ -3,8 +3,6 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { getVersion as getAppVersion } from '@tauri-apps/api/app'
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
-import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
-import { usePluginBackendSupervisor } from './plugins/backendSupervisor'
 import {
   Box, CircularProgress, TextField,
   InputAdornment, Typography,
@@ -13,24 +11,26 @@ import SearchRoundedIcon from '@mui/icons-material/SearchRounded'
 import SettingsView from './components/SettingsView'
 import AppStoreView from './components/AppStoreView'
 import AppBackgroundPage from './components/AppBackgroundPage'
-import ImportPluginDialog from './components/ImportPluginDialog'
-import BrowserBarWindow from './components/BrowserBarWindow'
 import {
   AppHomeEmptyState,
   AppStopConfirmDialog,
   AppWallpaperLayer,
   ToastBar,
-  buildPluginContextMenuActions,
-  reorderEnabledPlugins,
+  buildAppContextMenuActions,
 } from './components/AppHomeShellParts'
 import { hostTextFieldSx } from './components/hostUiStyles'
 import TitleBar from './TitleBar'
 import { useHostAutoUpdateController } from './hostUpdate/useHostUpdateCheck'
-import PluginListView from './PluginListView'
-import PluginDetailDialog from './PluginDetailDialog'
-import PluginUninstallDialog, { type PluginUninstallDialogState } from './PluginUninstallDialog'
-import PluginContextMenu, { type ContextMenuAction } from './PluginContextMenu'
-import AppActivationView from './apps/AppActivationView'
+import { useStoreTasks } from './appStore/useStoreTasks'
+import HomeDesktopGrid from './components/home/HomeDesktopGrid'
+import HomeContextMenu, { type ContextMenuAction } from './components/home/HomeContextMenu'
+import {
+  DEFAULT_DESKTOP_COLUMNS,
+  moveDesktopItem,
+  seedPositionsFromLegacyOrder,
+  type GridCoord,
+  type HomeDesktopPositions,
+} from './components/home/desktopGridLayout'
 import AppDetailDialog from './apps/AppDetailDialog'
 import { useRegisteredApps } from './apps/useRegisteredApps'
 import { getAppStatuses, launchAppWithFeedback, openAppFolder, restartApp } from './apps/appLauncher'
@@ -45,12 +45,15 @@ import {
   registeredAppFromListItem,
 } from './apps/listItems'
 import type { AppRegistrationEditRequest, AppStatus, RegisteredApp, RegisteredAppShortcut } from './apps/types'
-import { usePlugins } from './usePlugins'
 import { useWallpaper } from './useWallpaper'
 import { useHostHomeRefresh } from './host/useHostHomeRefresh'
+import {
+  loadHomeDesktopPositions,
+  saveHomeDesktopPositions,
+} from './host/homePreferences'
 import { useSearch } from './useSearch'
 import { blockShortcutActivationLeak } from './shortcutActivationGuard'
-import type { Plugin } from './constants'
+import type { HomeListItem } from './constants'
 import { APP_TITLE } from './constants'
 import { readIconImageDataUrl, type IconImageSource } from './iconImageInput'
 import { HostAppearanceProvider, useHostAppearanceValue } from './components/hostAppearance'
@@ -58,10 +61,6 @@ import { HostAppearanceProvider, useHostAppearanceValue } from './components/hos
 type HostPageId = 'settings' | 'store' | 'appBackground'
 
 function App() {
-  if (WebviewWindow.getCurrent().label === 'browser_bar') {
-    return <BrowserBarWindow />
-  }
-
   // Toast
   const [toast, setToast] = useState<{ open: boolean; message: string; key: number }>({
     open: false, message: '', key: 0,
@@ -70,23 +69,22 @@ function App() {
     setToast(prev => ({ open: true, message, key: prev.key + 1 }))
   }, [])
 
-  // Plugins
-  const pluginCtx = usePlugins(showToast)
-  const {
-    plugins, allPlugins, setAllPlugins, pluginsDir,
-    pluginRejected, browseLayout, loading, refreshingId,
-    allPluginsRef,
-    loadPlugins, reloadPlugins, refreshPlugin,
-    persistPluginOrder, toggleBrowseLayout,
-    changePluginIcon, resetPluginIcon, uninstallPlugin,
-    loadBrowseLayout,
-  } = pluginCtx
-
   // Registered Apps (v5)
   const registeredAppsCtx = useRegisteredApps()
-  const { apps: registeredApps, load: loadRegisteredApps, add: addRegisteredApp, replace: replaceRegisteredApp, remove: removeRegisteredApp, update: updateRegisteredApp } = registeredAppsCtx
+  const {
+    apps: registeredApps,
+    loading,
+    load: loadRegisteredApps,
+    add: addRegisteredApp,
+    replace: replaceRegisteredApp,
+    remove: removeRegisteredApp,
+    update: updateRegisteredApp,
+  } = registeredAppsCtx
   const [registeredAppStatuses, setRegisteredAppStatuses] = useState<Record<string, AppStatus>>({})
+  const [desktopPositions, setDesktopPositions] = useState<HomeDesktopPositions>({})
+  const userEditedDesktopRef = useRef(false)
   const [appVersion, setAppVersion] = useState('')
+  const storeTasks = useStoreTasks()
   const {
     checkState: hostUpdateState,
     check: checkHostUpdate,
@@ -98,20 +96,16 @@ function App() {
     focusHostUpdate: false,
   })
 
-  const registeredAppPlugins: Plugin[] = useMemo(() => {
-    return buildRegisteredAppListItems(registeredApps, registeredAppStatuses)
-  }, [registeredApps, registeredAppStatuses])
-
-  const homeItems: Plugin[] = useMemo(() => {
-    return [...registeredAppPlugins, ...plugins]
-  }, [registeredAppPlugins, plugins])
+  const homeItems: HomeListItem[] = useMemo(() => {
+    return buildRegisteredAppListItems(registeredApps, registeredAppStatuses, storeTasks)
+  }, [registeredApps, registeredAppStatuses, storeTasks])
 
   // Search
   const search = useSearch(homeItems)
   const { query, setQuery, filtered: displayItems } = search
+  const searchActive = query.trim().length > 0
 
-  // Active plugin
-  const [activePlugin, setActivePlugin] = useState<Plugin | null>(null)
+  // Active host page
   const [activeHostPage, setActiveHostPage] = useState<HostPageId | null>(null)
 
   // Wallpaper
@@ -119,42 +113,15 @@ function App() {
   const { wallpaper, switching: wallpaperSwitching, cycle: cycleWallpaper } = wallpaperCtx
   const hostAppearance = useHostAppearanceValue(wallpaper)
 
-  // Keep-alive UI plugins
-  const [keepAliveUiPluginIds, setKeepAliveUiPluginIds] = useState<string[]>([])
-
-  // Import dialog
-  const [importOpen, setImportOpen] = useState(false)
-
-  // Reorder
-  const [reorderMode, setReorderMode] = useState(false)
-  const reorderBackupRef = useRef<Plugin[] | null>(null)
-  const reorderQueryBackupRef = useRef<string>('')
-
   // Context menu
-  const [pluginMenu, setPluginMenu] = useState<{ plugin: Plugin; mouseX: number; mouseY: number } | null>(null)
-  const closePluginMenu = useCallback(() => setPluginMenu(null), [])
+  const [itemMenu, setItemMenu] = useState<{ item: HomeListItem; mouseX: number; mouseY: number } | null>(null)
+  const closeItemMenu = useCallback(() => setItemMenu(null), [])
   const [stopAppConfirm, setStopAppConfirm] = useState<AppStopConfirmState>(null)
   const [stoppingAppId, setStoppingAppId] = useState<string | null>(null)
-  const [pluginUninstall, setPluginUninstall] = useState<PluginUninstallDialogState>(null)
-  const [uninstallingPluginId, setUninstallingPluginId] = useState<string | null>(null)
 
-  // Detail dialog
-  const [pluginDetail, setPluginDetail] = useState<Plugin | null>(null)
+  // Detail dialog & registration jump
   const [appDetailId, setAppDetailId] = useState<string | null>(null)
   const [appRegistrationEditRequest, setAppRegistrationEditRequest] = useState<AppRegistrationEditRequest | null>(null)
-
-  // Drag
-  const [draggingId, setDraggingId] = useState<string | null>(null)
-  const [dragOverId, setDragOverId] = useState<string | null>(null)
-  const [dragOverAfter, setDragOverAfter] = useState(false)
-  const dragMovedRef = useRef(false)
-  const pendingActivatePluginIdRef = useRef<string | null>(null)
-
-  // Backend
-  const { backgroundHosts, controller: backendSupervisor } = usePluginBackendSupervisor({
-    plugins: allPlugins,
-    activePluginId: activePlugin?.id ?? null,
-  })
 
   // === Effects ===
 
@@ -162,25 +129,23 @@ function App() {
     void getAppVersion().then(setAppVersion).catch(error => {
       console.warn('[host-update] failed to read host version:', error)
     })
-    void loadPlugins()
     void loadRegisteredApps()
-    void loadBrowseLayout()
+    void loadHomeDesktopPositions().then(({ positions, legacyOrder }) => {
+      if (userEditedDesktopRef.current) return
+      if (Object.keys(positions).length > 0) {
+        setDesktopPositions(positions)
+      } else if (legacyOrder.length > 0) {
+        setDesktopPositions(seedPositionsFromLegacyOrder(legacyOrder, DEFAULT_DESKTOP_COLUMNS))
+      }
+    })
     void wallpaperCtx.load()
   }, [])
 
-  // Wallpaper change listener
   useEffect(() => {
     const onChanged = () => { void wallpaperCtx.load() }
     window.addEventListener('fast-window:wallpaper-changed', onChanged as any)
     return () => window.removeEventListener('fast-window:wallpaper-changed', onChanged as any)
   }, [wallpaperCtx])
-
-  // Plugins changed listener
-  useEffect(() => {
-    const onChanged = () => { void loadPlugins() }
-    window.addEventListener('fast-window:plugins-changed', onChanged as any)
-    return () => window.removeEventListener('fast-window:plugins-changed', onChanged as any)
-  }, [loadPlugins])
 
   useEffect(() => {
     let unlisten: UnlistenFn | null = null
@@ -225,95 +190,11 @@ function App() {
   }, [refreshCurrentAppStatuses, registeredApps.length])
 
   const { refreshHome, refreshingHome } = useHostHomeRefresh({
-    reloadPlugins: loadPlugins,
     reloadRegisteredApps: loadRegisteredApps,
     refreshRegisteredAppStatuses,
     notify: showToast,
   })
 
-  // Disabled plugin check
-  useEffect(() => {
-    if (!activePlugin) return
-    const hit = allPlugins.find(p => p.id === activePlugin.id)
-    if (!hit || !hit.disabled) return
-    setActivePlugin(null)
-    showToast(`插件已禁用：${hit.name}`)
-  }, [activePlugin, allPlugins, showToast])
-
-  // Keep-alive management
-  useEffect(() => {
-    if (!activePlugin) return
-    if (activePlugin.disabled) return
-    if (activePlugin.manifest?.ui?.keepAlive !== true) return
-    setKeepAliveUiPluginIds(prev => (prev.includes(activePlugin.id) ? prev : prev.concat(activePlugin.id)))
-  }, [activePlugin])
-
-  useEffect(() => {
-    if (!keepAliveUiPluginIds.length) return
-    const alive = new Set(allPlugins.filter(p => !p.disabled && p.manifest?.ui?.keepAlive === true).map(p => p.id))
-    setKeepAliveUiPluginIds(prev => {
-      const next = prev.filter(id => alive.has(id))
-      return next.length === prev.length ? prev : next
-    })
-  }, [allPlugins, keepAliveUiPluginIds.length])
-
-  // Pending activation
-  useEffect(() => {
-    allPluginsRef.current = allPlugins
-    const pending = pendingActivatePluginIdRef.current
-    if (!pending) return
-    const found = allPlugins.find(p => p.id === pending)
-    if (found) {
-      pendingActivatePluginIdRef.current = null
-      setActivePlugin(found)
-    }
-  }, [allPlugins, allPluginsRef])
-
-  // Activate plugin (from Tauri event / DOM event)
-  useEffect(() => {
-    let unlisten: UnlistenFn | null = null
-
-    const activateById = (pluginId: string) => {
-      const id = String(pluginId || '').trim()
-      if (!id) return
-      const list = allPluginsRef.current
-      const found = list.find(p => p.id === id) || null
-      if (found) {
-        if (found.disabled) {
-          showToast(`插件已禁用：${found.name}`)
-          return
-        }
-        setActiveHostPage(null)
-        setActivePlugin(found)
-      } else {
-        pendingActivatePluginIdRef.current = id
-      }
-    }
-
-    const onDomActivate = (event: Event) => {
-      const custom = event as CustomEvent<{ pluginId?: unknown }>
-      activateById(String(custom.detail?.pluginId ?? ''))
-    }
-
-    window.addEventListener('fast-window:activate-plugin', onDomActivate as any)
-
-    void (async () => {
-      unlisten = await listen<{ pluginId: string }>('fast-window:activate-plugin', event => {
-        activateById((event as any)?.payload?.pluginId)
-      })
-    })()
-
-    return () => {
-      try {
-        window.removeEventListener('fast-window:activate-plugin', onDomActivate as any)
-      } catch {
-        // 监听器注册失败时无需移除；保留清理路径以覆盖成功注册的场景
-      }
-      if (unlisten) unlisten()
-    }
-  }, [])
-
-  // Toast from DOM event
   useEffect(() => {
     const onToast = (event: Event) => {
       const custom = event as CustomEvent<{ message?: unknown }>
@@ -325,7 +206,6 @@ function App() {
     return () => window.removeEventListener('fast-window:toast', onToast)
   }, [showToast])
 
-  // Toast from Tauri event
   useEffect(() => {
     let unlisten: UnlistenFn | null = null
     void (async () => {
@@ -339,6 +219,16 @@ function App() {
   }, [showToast])
 
   // === Handlers ===
+
+  const handleMoveDesktopItem = useCallback((itemId: string, target: GridCoord, columns: number) => {
+    const next = moveDesktopItem(homeItems, desktopPositions, columns, itemId, target)
+    if (next === desktopPositions) return
+    userEditedDesktopRef.current = true
+    setDesktopPositions(next)
+    void saveHomeDesktopPositions(next).catch(error => {
+      console.warn('[home] failed to save desktop positions:', error)
+    })
+  }, [desktopPositions, homeItems])
 
   const activateRegisteredAppShortcut = useCallback(async (app: RegisteredApp, shortcut: RegisteredAppShortcut) => {
     try {
@@ -361,35 +251,29 @@ function App() {
     }
   }, [refreshCurrentAppStatuses, showToast])
 
-  const activateListItem = useCallback((plugin: Plugin) => {
-    const selection = parseRegisteredAppListItemId(plugin.id)
+  const activateListItem = useCallback((item: HomeListItem) => {
+    const selection = parseRegisteredAppListItemId(item.id)
     if (selection.type === 'appShortcut') {
-      const app = registeredApps.find(app => app.id === selection.appId)
-      if (app) {
-        const shortcut = app.commands.find(command => command.id === selection.shortcutId)
-        if (!shortcut) {
-          showToast(`快捷入口不存在：${selection.shortcutId}`)
-          return
-        }
-        void activateRegisteredAppShortcut(app, shortcut).catch(error => {
-          showToast(String(error?.message || error || '打开应用失败'))
-        })
+      const app = registeredApps.find(candidate => candidate.id === selection.appId)
+      if (!app) return
+      const shortcut = app.commands.find(command => command.id === selection.shortcutId)
+      if (!shortcut) {
+        showToast(`快捷入口不存在：${selection.shortcutId}`)
+        return
       }
+      void activateRegisteredAppShortcut(app, shortcut).catch(error => {
+        showToast(String(error?.message || error || '打开应用失败'))
+      })
       return
     }
     if (selection.type === 'app') {
-      const app = registeredApps.find(app => app.id === selection.appId)
-      if (app) {
-        void launchRegisteredApp(app)
-      }
-      return
+      const app = registeredApps.find(candidate => candidate.id === selection.appId)
+      if (app) void launchRegisteredApp(app)
     }
-    setActiveHostPage(null)
-    setActivePlugin(plugin)
   }, [activateRegisteredAppShortcut, launchRegisteredApp, registeredApps, showToast])
 
-  const registeredAppFromMenuItem = useCallback((plugin: Plugin): RegisteredApp | null => {
-    return registeredAppFromListItem(registeredApps, plugin.id)
+  const registeredAppFromMenuItem = useCallback((item: HomeListItem): RegisteredApp | null => {
+    return registeredAppFromListItem(registeredApps, item.id)
   }, [registeredApps])
 
   const updateRegisteredAppShortcut = useCallback(async (
@@ -411,9 +295,7 @@ function App() {
   }, [appDetailId, registeredApps])
 
   const requestAppRegistrationEdit = useCallback((app: RegisteredApp) => {
-    setPluginDetail(null)
     setAppDetailId(null)
-    setActivePlugin(null)
     setActiveHostPage('settings')
     setAppRegistrationEditRequest(prev => ({ appId: app.id, requestId: (prev?.requestId ?? 0) + 1 }))
   }, [])
@@ -423,18 +305,15 @@ function App() {
   }, [])
 
   const changeMenuItemIcon = useCallback(async (source: IconImageSource) => {
-    const plugin = pluginMenu?.plugin
-    if (!plugin) return
-    const app = registeredAppFromMenuItem(plugin)
-    if (!app) {
-      await changePluginIcon(plugin, source)
-      return
-    }
+    const item = itemMenu?.item
+    if (!item) return
+    const app = registeredAppFromMenuItem(item)
+    if (!app) return
 
     try {
       const dataUrl = await readIconImageDataUrl(source)
       if (!dataUrl) return
-      const selection = parseRegisteredAppListItemId(plugin.id)
+      const selection = parseRegisteredAppListItemId(item.id)
       if (selection.type === 'appShortcut') {
         const updated = await updateRegisteredAppShortcut(app, selection.shortcutId, shortcut => ({ ...shortcut, icon: dataUrl }))
         showToast(updated ? '快捷入口图标已更新' : '快捷入口不存在，未更改图标')
@@ -447,19 +326,16 @@ function App() {
       const msg = typeof error === 'string' ? error : typeof error?.message === 'string' ? error.message : ''
       showToast(msg ? `更改图标失败：${msg}` : '更改图标失败')
     }
-  }, [changePluginIcon, pluginMenu?.plugin, registeredAppFromMenuItem, showToast, updateRegisteredApp, updateRegisteredAppShortcut])
+  }, [itemMenu?.item, registeredAppFromMenuItem, showToast, updateRegisteredApp, updateRegisteredAppShortcut])
 
   const resetMenuItemIcon = useCallback(async () => {
-    const plugin = pluginMenu?.plugin
-    if (!plugin) return
-    const app = registeredAppFromMenuItem(plugin)
-    if (!app) {
-      await resetPluginIcon(plugin)
-      return
-    }
+    const item = itemMenu?.item
+    if (!item) return
+    const app = registeredAppFromMenuItem(item)
+    if (!app) return
 
     try {
-      const selection = parseRegisteredAppListItemId(plugin.id)
+      const selection = parseRegisteredAppListItemId(item.id)
       if (selection.type === 'appShortcut') {
         const updated = await updateRegisteredAppShortcut(app, selection.shortcutId, shortcut => {
           const { icon: _icon, ...nextShortcut } = shortcut
@@ -475,7 +351,7 @@ function App() {
       console.error('Failed to reset registered app icon:', error)
       showToast('恢复默认图标失败（详情见控制台）')
     }
-  }, [pluginMenu?.plugin, registeredAppFromMenuItem, resetPluginIcon, showToast, updateRegisteredApp, updateRegisteredAppShortcut])
+  }, [itemMenu?.item, registeredAppFromMenuItem, showToast, updateRegisteredApp, updateRegisteredAppShortcut])
 
   const removeRegisteredAppShortcutFromMenu = useCallback(async (app: RegisteredApp, shortcutId: string) => {
     const shortcut = app.commands.find(command => command.id === shortcutId)
@@ -490,39 +366,6 @@ function App() {
       showToast(String(error?.message || error || '移除快捷入口失败'))
     }
   }, [showToast, updateRegisteredApp])
-
-  const closePluginUninstallDialog = useCallback(() => {
-    if (uninstallingPluginId) return
-    setPluginUninstall(null)
-  }, [uninstallingPluginId])
-
-  const requestPluginUninstall = useCallback((plugin: Plugin) => {
-    setPluginUninstall({ plugin })
-  }, [])
-
-  const confirmPluginUninstall = useCallback(async (deleteData: boolean) => {
-    const plugin = pluginUninstall?.plugin
-    if (!plugin || uninstallingPluginId) return
-
-    setUninstallingPluginId(plugin.id)
-    try {
-      setPluginDetail(current => current?.id === plugin.id ? null : current)
-      setActivePlugin(current => current?.id === plugin.id ? null : current)
-      setKeepAliveUiPluginIds(prev => prev.filter(id => id !== plugin.id))
-      backendSupervisor.stopBackend(plugin.id, 'plugin-uninstall')
-      const result = await uninstallPlugin(plugin, deleteData)
-      setPluginUninstall(null)
-      const warningCount = result.warnings.length
-      showToast(warningCount > 0 ? `插件已卸载（${warningCount} 个清理提醒见控制台）` : '插件已卸载')
-      if (warningCount > 0) console.warn('[plugin-uninstall] cleanup warnings:', result.warnings)
-    } catch (e) {
-      console.error('Failed to uninstall plugin:', e)
-      const msg = typeof e === 'string' ? e : typeof (e as any)?.message === 'string' ? (e as any).message : ''
-      showToast(msg ? `卸载失败：${msg}` : '卸载失败（详情见控制台）')
-    } finally {
-      setUninstallingPluginId(null)
-    }
-  }, [backendSupervisor, pluginUninstall?.plugin, showToast, uninstallPlugin, uninstallingPluginId])
 
   const closeStopAppConfirm = useCallback(() => {
     if (stoppingAppId) return
@@ -563,16 +406,12 @@ function App() {
     }
   }, [showToast])
 
-  const pluginMenuActions = useMemo<ContextMenuAction[]>(() => {
-    const plugin = pluginMenu?.plugin ?? null
-    return buildPluginContextMenuActions({
-      plugin,
-      app: plugin ? registeredAppFromMenuItem(plugin) : null,
-      loading,
-      refreshingId,
-      uninstallingPluginId,
+  const itemMenuActions = useMemo<ContextMenuAction[]>(() => {
+    const item = itemMenu?.item ?? null
+    return buildAppContextMenuActions({
+      item,
+      app: item ? registeredAppFromMenuItem(item) : null,
       onOpenAppDetail: setAppDetailId,
-      onOpenPluginDetail: setPluginDetail,
       onChooseIcon: () => void changeMenuItemIcon('file'),
       onPasteIcon: () => void changeMenuItemIcon('clipboard'),
       onResetIcon: () => void resetMenuItemIcon(),
@@ -581,132 +420,48 @@ function App() {
       onOpenAppFolder: app => void openRegisteredAppFolderFromMenu(app),
       onRequestStopApp: (app, mode) => setStopAppConfirm({ app, mode }),
       onRequestRegistrationEdit: requestAppRegistrationEdit,
-      onRefreshPlugin: refreshPlugin,
-      onRequestPluginUninstall: requestPluginUninstall,
     })
-  }, [changeMenuItemIcon, loading, openRegisteredAppFolderFromMenu, pluginMenu?.plugin, refreshingId, refreshPlugin, registeredAppFromMenuItem, removeRegisteredAppShortcutFromMenu, requestAppRegistrationEdit, requestPluginUninstall, resetMenuItemIcon, restartRegisteredAppFromMenu, uninstallingPluginId])
+  }, [
+    changeMenuItemIcon,
+    itemMenu?.item,
+    openRegisteredAppFolderFromMenu,
+    registeredAppFromMenuItem,
+    removeRegisteredAppShortcutFromMenu,
+    requestAppRegistrationEdit,
+    resetMenuItemIcon,
+    restartRegisteredAppFromMenu,
+  ])
 
-  const handleShellKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') {
-      if (activePlugin || activeHostPage) {
-        setActivePlugin(null)
-        setActiveHostPage(null)
-      } else {
-        void getCurrentWindow().hide()
-      }
-    }
-  }, [activeHostPage, activePlugin])
+  const handleItemActivate = useCallback((item: HomeListItem) => {
+    activateListItem(item)
+  }, [activateListItem])
 
-  const handlePluginActivate = useCallback((plugin: Plugin) => {
-    if (reorderMode) return
-    if (dragMovedRef.current) {
-      dragMovedRef.current = false
-      return
-    }
-    activateListItem(plugin)
-  }, [reorderMode, activateListItem])
-
-  const handleContextMenu = useCallback((e: React.MouseEvent, plugin: Plugin) => {
+  const handleContextMenu = useCallback((e: React.MouseEvent, item: HomeListItem) => {
     e.preventDefault()
     e.stopPropagation()
-    if (reorderMode) return
-    setPluginMenu({ plugin, mouseX: e.clientX, mouseY: e.clientY })
-  }, [reorderMode])
-
-  // Reorder
-  const startReorder = useCallback(() => {
-    reorderBackupRef.current = allPlugins
-    reorderQueryBackupRef.current = query
-    setQuery('')
-    setReorderMode(true)
-    showToast('进入拖拽排序模式：拖动列表，点右上角保存')
-  }, [allPlugins, query, setQuery, showToast])
-
-  const cancelReorder = useCallback(() => {
-    const backup = reorderBackupRef.current
-    if (backup) setAllPlugins(backup)
-    setReorderMode(false)
-    setDraggingId(null)
-    setDragOverId(null)
-    setDragOverAfter(false)
-    setQuery(reorderQueryBackupRef.current)
-    reorderBackupRef.current = null
-    showToast('已取消排序')
-  }, [setAllPlugins, setQuery, showToast])
-
-  const saveReorder = useCallback(() => {
-    persistPluginOrder(allPlugins)
-    setReorderMode(false)
-    setDraggingId(null)
-    setDragOverId(null)
-    setDragOverAfter(false)
-    setQuery(reorderQueryBackupRef.current)
-    reorderBackupRef.current = null
-    showToast('排序已保存')
-  }, [allPlugins, persistPluginOrder, setQuery, showToast])
-
-  // Drag handlers
-  const handlePointerDown = useCallback((e: React.PointerEvent, pluginId: string) => {
-    if (!reorderMode) return
-    if (e.button !== 0) return
-    dragMovedRef.current = false
-    setDraggingId(pluginId)
-    setDragOverId(pluginId)
-    setDragOverAfter(false)
-    try {
-      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
-    } catch {
-      // 部分 WebView 不支持指针捕获；拖拽仍按普通事件链继续
-    }
-    e.preventDefault()
-  }, [reorderMode])
-
-  const handlePointerMove = useCallback((e: React.PointerEvent) => {
-    if (!reorderMode) return
-    if (!draggingId) return
-    dragMovedRef.current = true
-    const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null
-    const host = el?.closest?.('[data-plugin-id]') as HTMLElement | null
-    const targetId = host?.dataset?.pluginId
-    if (!targetId || targetId === draggingId) return
-    setDragOverId(targetId)
-    const rect = host.getBoundingClientRect()
-    setDragOverAfter(e.clientY > rect.top + rect.height / 2)
-  }, [draggingId, reorderMode])
-
-  const handlePointerUp = useCallback(() => {
-    if (!reorderMode) return
-    if (!draggingId) return
-    const targetId = dragOverId
-    if (targetId && targetId !== draggingId) {
-      const nextAll = reorderEnabledPlugins(allPlugins, draggingId, targetId, dragOverAfter)
-      if (nextAll) setAllPlugins(nextAll)
-    }
-    setDraggingId(null)
-    setDragOverId(null)
-    setDragOverAfter(false)
-  }, [allPlugins, dragOverAfter, dragOverId, draggingId, reorderMode, setAllPlugins])
+    setItemMenu({ item, mouseX: e.clientX, mouseY: e.clientY })
+  }, [])
 
   // === Render helpers ===
 
-  const showPluginView = !!activePlugin
-  const activePluginId = activePlugin?.id || ''
-  const activePluginKeepAlive = activePlugin?.manifest?.ui?.keepAlive === true
-  const ActivePluginComponent = activePlugin ? activePlugin.component : null
-  const showContentView = showPluginView || !!activeHostPage
-  const closeActiveView = () => {
-    setActivePlugin(null)
+  const showContentView = !!activeHostPage
+  const closeActiveView = useCallback(() => {
     setActiveHostPage(null)
     setSettingsTarget({ initialTab: 'general', focusHostUpdate: false })
-  }
+  }, [])
+
+  const handleShellKeyDown = useCallback((e: React.KeyboardEvent) => {
+    if (e.key !== 'Escape') return
+    if (activeHostPage) {
+      closeActiveView()
+      return
+    }
+    void getCurrentWindow().hide()
+  }, [activeHostPage, closeActiveView])
   const blockListShortcutActivationLeak = useCallback((e: React.KeyboardEvent) => {
     if (showContentView) return
     blockShortcutActivationLeak(e)
   }, [showContentView])
-  const renderKeepAliveUiPluginIds =
-    activePluginKeepAlive && activePluginId && !keepAliveUiPluginIds.includes(activePluginId)
-      ? keepAliveUiPluginIds.concat(activePluginId)
-      : keepAliveUiPluginIds
 
   // Wallpaper
   const wallpaperUrl = hostAppearance.wallpaperUrl
@@ -733,15 +488,11 @@ function App() {
     borderRadius: '0 0 16px 16px', overflow: 'hidden', bgcolor: 'background.default',
   } as const
 
-  // Handle registered app activation
-  const activeRegisteredApp = registeredAppFromListItem(registeredApps, activePluginId)
   const openHostPage = (page: HostPageId) => {
-    setActivePlugin(null)
     if (page === 'settings') setSettingsTarget({ initialTab: 'general', focusHostUpdate: false })
     setActiveHostPage(page)
   }
   const openHostUpdateSettings = () => {
-    setActivePlugin(null)
     setSettingsTarget({ initialTab: 'about', focusHostUpdate: true })
     setActiveHostPage('settings')
   }
@@ -787,12 +538,12 @@ function App() {
   const overlays = (
     <>
       <ToastBar toast={toast} onClose={() => setToast(prev => ({ ...prev, open: false }))} />
-      <PluginContextMenu
-        plugin={pluginMenu?.plugin ?? null}
-        mouseX={pluginMenu?.mouseX ?? 0}
-        mouseY={pluginMenu?.mouseY ?? 0}
-        actions={pluginMenuActions}
-        onClose={closePluginMenu}
+      <HomeContextMenu
+        open={!!itemMenu}
+        mouseX={itemMenu?.mouseX ?? 0}
+        mouseY={itemMenu?.mouseY ?? 0}
+        actions={itemMenuActions}
+        onClose={closeItemMenu}
       />
       {!loading ? (
         <AppStopConfirmDialog
@@ -802,164 +553,113 @@ function App() {
           onConfirm={() => void confirmStopApp()}
         />
       ) : null}
-      <PluginDetailDialog plugin={pluginDetail} pluginsDir={pluginsDir} onClose={() => setPluginDetail(null)} />
-      <AppDetailDialog app={appDetail} status={appDetail ? registeredAppStatuses[appDetail.id] : undefined} onClose={() => setAppDetailId(null)} />
-      <ImportPluginDialog
-        open={importOpen}
-        onClose={() => setImportOpen(false)}
-        onInstalled={() => { showToast('插件已导入'); void loadPlugins() }}
+      <AppDetailDialog
+        app={appDetail}
+        status={appDetail ? registeredAppStatuses[appDetail.id] : undefined}
+        onClose={() => setAppDetailId(null)}
       />
-      <PluginUninstallDialog
-        state={pluginUninstall}
-        busy={!!uninstallingPluginId}
-        onClose={closePluginUninstallDialog}
-        onConfirm={confirmPluginUninstall}
-      />
-      {backgroundHosts}
     </>
   )
 
   return (
     <HostAppearanceProvider value={hostAppearance}>
-    <Box
-      onKeyDown={handleShellKeyDown}
-      onKeyDownCapture={blockListShortcutActivationLeak}
-      onKeyUpCapture={blockListShortcutActivationLeak}
-      tabIndex={0}
-      sx={shellRootSx}
-    >
       <Box
-        sx={[
-          shellContainerSx,
-          { position: 'relative', '& > :not([aria-hidden])': { position: 'relative', zIndex: 1 } } as any,
-        ]}
+        onKeyDown={handleShellKeyDown}
+        onKeyDownCapture={blockListShortcutActivationLeak}
+        onKeyUpCapture={blockListShortcutActivationLeak}
+        tabIndex={0}
+        sx={shellRootSx}
       >
-        {wallpaperLayer}
-        {loading ? (
-          <>
-            <TitleBar title={APP_TITLE} translucent={hasWallpaper} translucentOpacity={titlebarOpacity} translucentBlur={titlebarBlur} />
-            <Box sx={{ flex: 1, display: 'grid', placeItems: 'center' }}>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
-                <CircularProgress size={18} />
-                <Typography variant="body2" color="text.secondary">加载插件中...</Typography>
+        <Box
+          sx={[
+            shellContainerSx,
+            { position: 'relative', '& > :not([aria-hidden])': { position: 'relative', zIndex: 1 } } as any,
+          ]}
+        >
+          {wallpaperLayer}
+          {loading ? (
+            <>
+              <TitleBar title={APP_TITLE} translucent={hasWallpaper} translucentOpacity={titlebarOpacity} translucentBlur={titlebarBlur} />
+              <Box sx={{ flex: 1, display: 'grid', placeItems: 'center' }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
+                  <CircularProgress size={18} />
+                  <Typography variant="body2" color="text.secondary">加载应用中...</Typography>
+                </Box>
               </Box>
-            </Box>
-          </>
-        ) : (
-          <>
-            {showContentView ? null : (
-              <TitleBar
-                title={APP_TITLE}
-                translucent={hasWallpaper}
-                translucentOpacity={titlebarOpacity}
-                translucentBlur={titlebarBlur}
-                onPrevWallpaper={canSwitchWallpaper ? () => cycleWallpaper(-1) : undefined}
-                onNextWallpaper={canSwitchWallpaper ? () => cycleWallpaper(1) : undefined}
-                wallpaperSwitchDisabled={wallpaperSwitching}
-                onImportPlugin={reorderMode ? undefined : () => setImportOpen(true)}
-                onRefresh={reorderMode ? undefined : refreshHome}
-                refreshDisabled={refreshingHome || loading}
-                browseLayout={browseLayout}
-                onToggleBrowseLayout={reorderMode ? undefined : toggleBrowseLayout}
-                onStartReorder={reorderMode ? undefined : startReorder}
-                reorderMode={reorderMode}
-                onCancelReorder={reorderMode ? cancelReorder : undefined}
-                onSaveReorder={reorderMode ? saveReorder : undefined}
-                onSettings={reorderMode ? undefined : () => openHostPage('settings')}
-                onStore={reorderMode ? undefined : () => openHostPage('store')}
-                onAppBackground={reorderMode ? undefined : () => openHostPage('appBackground')}
-                hostUpdateVersion={hostUpdatePrompt?.version}
-                onOpenHostUpdate={hostUpdatePrompt ? openHostUpdateSettings : undefined}
-                onDismissHostUpdate={hostUpdatePrompt ? dismissHostUpdatePrompt : undefined}
-              />
-            )}
+            </>
+          ) : (
+            <>
+              {showContentView ? null : (
+                <TitleBar
+                  title={APP_TITLE}
+                  translucent={hasWallpaper}
+                  translucentOpacity={titlebarOpacity}
+                  translucentBlur={titlebarBlur}
+                  onPrevWallpaper={canSwitchWallpaper ? () => cycleWallpaper(-1) : undefined}
+                  onNextWallpaper={canSwitchWallpaper ? () => cycleWallpaper(1) : undefined}
+                  wallpaperSwitchDisabled={wallpaperSwitching}
+                  onRefresh={refreshHome}
+                  refreshDisabled={refreshingHome || loading}
+                  onSettings={() => openHostPage('settings')}
+                  onStore={() => openHostPage('store')}
+                  onAppBackground={() => openHostPage('appBackground')}
+                  hostUpdateVersion={hostUpdatePrompt?.version}
+                  onOpenHostUpdate={hostUpdatePrompt ? openHostUpdateSettings : undefined}
+                  onDismissHostUpdate={hostUpdatePrompt ? dismissHostUpdatePrompt : undefined}
+                />
+              )}
 
-            <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
-              <Box sx={{ height: '100%', display: showContentView ? 'block' : 'none', overflow: 'hidden' }}>
-                {renderKeepAliveUiPluginIds.map(id => {
-                  const p = allPlugins.find(x => x.id === id) || null
-                  if (!p || p.disabled || p.manifest?.ui?.keepAlive !== true) return null
-                  const PluginComponent = p.component
-                  const visible = activePluginId === id
-                  return (
-                    <Box key={id} sx={{ height: '100%', display: visible ? 'block' : 'none', overflow: 'hidden' }}>
-                      <PluginComponent onBack={closeActiveView} />
+              <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
+                <Box sx={{ height: '100%', display: showContentView ? 'block' : 'none', overflow: 'hidden' }}>
+                  {activeHostPage ? (
+                    <Box sx={{ height: '100%', overflow: 'hidden' }}>
+                      {renderHostPage(activeHostPage)}
                     </Box>
-                  )
-                })}
+                  ) : null}
+                </Box>
 
-                {activeHostPage ? (
-                  <Box sx={{ height: '100%', overflow: 'hidden' }}>
-                    {renderHostPage(activeHostPage)}
+                <Box sx={{ height: '100%', display: showContentView ? 'none' : 'flex', flexDirection: 'column', minHeight: 0 }}>
+                  <Box sx={{ p: 2, bgcolor: 'transparent' }}>
+                    <TextField
+                      fullWidth autoFocus
+                      value={query}
+                      onChange={e => setQuery(e.target.value)}
+                      placeholder="输入关键词搜索应用..."
+                      sx={hostTextFieldSx}
+                      InputProps={{
+                        startAdornment: (
+                          <InputAdornment position="start"><SearchRoundedIcon fontSize="small" /></InputAdornment>
+                        ),
+                      }}
+                      inputProps={{ 'aria-label': '搜索应用', autoComplete: 'off' }}
+                    />
                   </Box>
-                ) : null}
 
-                {showPluginView && ActivePluginComponent && !activePluginKeepAlive ? (
-                  <Box sx={{ height: '100%', overflow: 'hidden' }}>
-                    {activeRegisteredApp ? (
-                      <AppActivationView
-                        app={activeRegisteredApp}
-                        onBack={closeActiveView}
+                  <Box sx={{ flex: 1, overflow: 'auto', p: 1 }}>
+                    {displayItems.length === 0 ? (
+                      <AppHomeEmptyState
+                        loading={loading}
+                        onOpenStore={() => openHostPage('store')}
+                        onRefresh={() => void refreshHome()}
                       />
                     ) : (
-                      <ActivePluginComponent onBack={closeActiveView} />
+                      <HomeDesktopGrid
+                        items={displayItems}
+                        positions={desktopPositions}
+                        searchActive={searchActive}
+                        onMoveItem={handleMoveDesktopItem}
+                        onActivate={handleItemActivate}
+                        onContextMenu={handleContextMenu}
+                      />
                     )}
                   </Box>
-                ) : null}
-              </Box>
-
-              <Box sx={{ height: '100%', display: showContentView ? 'none' : 'flex', flexDirection: 'column', minHeight: 0 }}>
-                <Box sx={{ p: 2, bgcolor: 'transparent' }}>
-                  <TextField
-                    fullWidth autoFocus
-                    value={query}
-                    onChange={e => setQuery(e.target.value)}
-                    placeholder="输入关键词搜索应用或插件..."
-                    disabled={reorderMode}
-                    sx={hostTextFieldSx}
-                    InputProps={{
-                      startAdornment: (
-                        <InputAdornment position="start"><SearchRoundedIcon fontSize="small" /></InputAdornment>
-                      ),
-                    }}
-                    inputProps={{ 'aria-label': '搜索应用或插件', autoComplete: 'off' }}
-                  />
-                </Box>
-
-                <Box sx={{ flex: 1, overflow: 'auto', p: 1 }}>
-                  {displayItems.length === 0 ? (
-                    <AppHomeEmptyState
-                      pluginsDir={pluginsDir}
-                      reorderMode={reorderMode}
-                      loading={loading}
-                      pluginRejected={pluginRejected}
-                      onOpenPluginsDir={() => void invoke('open_plugins_dir').catch(() => {})}
-                      onOpenStore={() => openHostPage('store')}
-                      onReloadPlugins={reloadPlugins}
-                    />
-                  ) : (
-                    <PluginListView
-                      plugins={displayItems}
-                      browseLayout={browseLayout}
-                      reorderMode={reorderMode}
-                      draggingId={draggingId}
-                      dragOverId={dragOverId}
-                      dragOverAfter={dragOverAfter}
-                      onActivate={handlePluginActivate}
-                      onContextMenu={handleContextMenu}
-                      onPointerDown={handlePointerDown}
-                      onPointerMove={handlePointerMove}
-                      onPointerUp={handlePointerUp}
-                    />
-                  )}
                 </Box>
               </Box>
-            </Box>
-          </>
-        )}
+            </>
+          )}
+        </Box>
+        {overlays}
       </Box>
-      {overlays}
-    </Box>
     </HostAppearanceProvider>
   )
 }

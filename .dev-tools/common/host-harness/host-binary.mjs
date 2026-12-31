@@ -21,6 +21,7 @@ import process from 'node:process'
 const TARGET_DIR_LENGTH_LIMIT = 100
 const FRONTEND_DIST_INDEX = path.join('dist', 'index.html')
 const SCHEMA_DIR = path.join('src-tauri', 'gen', 'schemas')
+const BINARY_SOURCE_STAMP_PREFIX = '.fast-window-source-root-'
 
 const FRONTEND_SOURCE_ENTRIES = [
   'src',
@@ -76,6 +77,49 @@ function mtimeOf(filePath) {
   } catch {
     return 0
   }
+}
+
+function canonicalRootPath(root) {
+  const resolved = path.resolve(root)
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+}
+
+function binarySourceStampPath(targetDir, crate = 'src-tauri') {
+  return path.join(targetDir, 'debug', `${BINARY_SOURCE_STAMP_PREFIX}${crate}.txt`)
+}
+
+function readBinarySourceStamp(targetDir, crate = 'src-tauri') {
+  try {
+    return fs.readFileSync(binarySourceStampPath(targetDir, crate), 'utf8').trim()
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * 按 crate 分开记录共享 Cargo 目标目录里最近一次编译二进制对应的源码工作树根路径，
+ * 防止多工作树复用同一目录或显式共享 CARGO_TARGET_DIR 时跨分支/跨 crate 误判为最新。
+ */
+export function writeBinarySourceStamp(targetDir, root, crate = 'src-tauri') {
+  const stampPath = binarySourceStampPath(targetDir, crate)
+  fs.mkdirSync(path.dirname(stampPath), { recursive: true })
+  fs.writeFileSync(stampPath, `${canonicalRootPath(root)}\n`, 'utf8')
+}
+
+export function isFrontendBuildFresh(root) {
+  const distIndex = path.join(root, FRONTEND_DIST_INDEX)
+  const distMtime = mtimeOf(distIndex)
+  return distMtime > 0 && distMtime >= latestMtimeOf(root, FRONTEND_SOURCE_ENTRIES)
+}
+
+export function isHostBinaryFresh(root) {
+  if (!isFrontendBuildFresh(root)) return false
+  const targetDir = resolveCargoTargetDir(root, 'src-tauri')
+  const binaryPath = path.join(targetDir, 'debug', 'fast-window.exe')
+  const binaryMtime = mtimeOf(binaryPath)
+  if (binaryMtime <= 0) return false
+  if (readBinarySourceStamp(targetDir, 'src-tauri') !== canonicalRootPath(root)) return false
+  return binaryMtime >= latestMtimeOf(root, HOST_SOURCE_ENTRIES)
 }
 
 /**
@@ -149,7 +193,12 @@ function snapshotSchemas(root) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (!isJsonFile(entry)) continue
     const absolute = path.join(dir, entry.name)
-    snapshot.files.set(absolute, fs.readFileSync(absolute))
+    const stat = fs.statSync(absolute)
+    snapshot.files.set(absolute, {
+      bytes: fs.readFileSync(absolute),
+      atime: stat.atime,
+      mtime: stat.mtime,
+    })
   }
   return snapshot
 }
@@ -167,8 +216,10 @@ function restoreSchemas(snapshot) {
     }
     for (const [absolute, original] of snapshot.files) {
       const current = fs.existsSync(absolute) ? fs.readFileSync(absolute) : null
-      if (current !== null && current.equals(original)) continue
-      fs.writeFileSync(absolute, original)
+      if (current !== null && current.equals(original.bytes)) continue
+      fs.writeFileSync(absolute, original.bytes)
+      // 恢复原始 mtime，避免 schema 写回时间晚于刚编出的二进制导致缓存永久失效。
+      fs.utimesSync(absolute, original.atime, original.mtime)
       log(`已恢复 schema 原始内容：${path.basename(absolute)}`)
     }
   }
@@ -186,8 +237,7 @@ function restoreSchemas(snapshot) {
 
 export function ensureFrontendBuild(root, { force = false } = {}) {
   const distIndex = path.join(root, FRONTEND_DIST_INDEX)
-  const latestSource = latestMtimeOf(root, FRONTEND_SOURCE_ENTRIES)
-  if (!force && mtimeOf(distIndex) >= latestSource && mtimeOf(distIndex) > 0) {
+  if (!force && isFrontendBuildFresh(root)) {
     log('前端产物已是最新，跳过 pnpm run build')
     return { built: false, distIndex }
   }
@@ -203,7 +253,8 @@ export function ensureRustBinary(root, crate, { force = false, sourceEntries, va
   const binaryName = crate === 'fastwindow-cli' ? 'fwin.exe' : 'fast-window.exe'
   const binaryPath = path.join(targetDir, 'debug', binaryName)
   const latestSource = latestMtimeOf(root, sourceEntries)
-  if (!force && mtimeOf(binaryPath) >= latestSource && mtimeOf(binaryPath) > 0) {
+  const stampMatches = readBinarySourceStamp(targetDir, crate) === canonicalRootPath(root)
+  if (!force && stampMatches && mtimeOf(binaryPath) >= latestSource && mtimeOf(binaryPath) > 0) {
     log(`${crate} 二进制已是最新，跳过 cargo build：${binaryPath}`)
     return { built: false, binaryPath, targetDir }
   }
@@ -221,6 +272,7 @@ export function ensureRustBinary(root, crate, { force = false, sourceEntries, va
   if (!fs.existsSync(binaryPath)) {
     throw new Error(`Rust 构建完成但缺少二进制：${binaryPath}`)
   }
+  writeBinarySourceStamp(targetDir, root, crate)
   return { built: true, binaryPath, targetDir }
 }
 

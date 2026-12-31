@@ -13,9 +13,7 @@ const BROWSER_DIRECT_ALIASES: Record<string, string> = {
   '@tauri-apps/api/event': path.join(ROOT_DIR, 'src/host/browserDirect/event.ts'),
   '@tauri-apps/api/window': path.join(ROOT_DIR, 'src/host/browserDirect/window.ts'),
   '@tauri-apps/api/app': path.join(ROOT_DIR, 'src/host/browserDirect/app.ts'),
-  '@tauri-apps/api/webviewWindow': path.join(ROOT_DIR, 'src/host/browserDirect/webviewWindow.ts'),
   '@tauri-apps/plugin-clipboard-manager': path.join(ROOT_DIR, 'src/host/browserDirect/clipboardManager.ts'),
-  '@tauri-apps/plugin-global-shortcut': path.join(ROOT_DIR, 'src/host/browserDirect/globalShortcut.ts'),
 }
 
 const HOST_UPDATE_CATALOG_PROD = path.resolve(ROOT_DIR, 'src/host/hostUpdateCatalog.ts')
@@ -73,13 +71,12 @@ export default defineConfig(({ command }) => {
       // 端口取自启动配置（launch/launch.local.json 的 devServerPort），缺省 1420。
       port: devServerPort(),
       strictPort: true,
-      // 排除 Rust 构建产物、双 crate、旧插件源码与生成目录：
+      // 排除 Rust 构建产物、双 crate 与生成目录：
       // 这些目录动辄上万个文件，纳入监听会让文件监视器与冷启动扫描严重超时。
       watch: {
         ignored: [
           '**/src-tauri/**',
           '**/fastwindow-cli/**',
-          '**/plugins/**',
           '**/dist/**',
           '**/.tmp/**',
         ],

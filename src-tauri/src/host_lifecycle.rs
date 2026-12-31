@@ -4,10 +4,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Manager};
 
 use crate::app_lifecycle::{stop_all_running_apps, AppLifecycleManager};
-use crate::windowing::{
-    persist_browser_window_bounds, persist_main_window_bounds, save_bounds_if_valid,
-    save_browser_stack_bounds_if_valid, BrowserWindowState, WindowState,
-};
+use crate::windowing::{persist_main_window_bounds, save_bounds_if_valid, WindowState};
 
 #[derive(Default)]
 pub(crate) struct HostLifecycleState {
@@ -56,10 +53,6 @@ fn persist_host_window_state(app: &AppHandle) {
         save_bounds_if_valid(&window, &state);
         persist_main_window_bounds(app, &state);
     }
-
-    save_browser_stack_bounds_if_valid(app);
-    let browser_state = app.state::<BrowserWindowState>();
-    persist_browser_window_bounds(app, &browser_state);
 }
 
 async fn stop_host_managed_apps(app: &AppHandle) {

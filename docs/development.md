@@ -47,7 +47,7 @@ pnpm run host:build:msi -- --keep-version   # 宿主 Windows MSI 安装包（复
 - 仅 `src/host/**`、`src/main.tsx` 与棘轮清单登记的文件可以直接导入 `@tauri-apps/*`；
 - `src/contracts/governanceRatchet.contract.test.ts` 用 TypeScript AST 校验清单与基线，并用真实 ESLint 对临时构造的违规样本做红灯负向反证。
 
-旧插件体系（`plugins/**`、`src/plugins/**` 及既有插件 UI 遗留文件）保持参考存档与现役 `tsc --noEmit` 可编译，但不纳入 ESLint、单文件行数或 Rust Clippy 严格门禁，也不编写锁定测试。
+全仓已彻底退役旧版 V2 插件体系与内置 WebView 能力，所有现役前端源码与双 Rust crate 统一纳入严格静态与自动化测试门禁。
 
 ## 自动化验证
 
@@ -105,7 +105,7 @@ node scripts/bump-host-version.mjs --check
 
 界面与宿主实机验证（含隔离自检与测试数据端到端）要求 Node.js 22+（CDP 驱动使用内置 WebSocket）且已执行 `pnpm install`，不依赖任何外部租约服务；真实宿主档首次运行会自动编译 `fast-window.exe` 与 `fwin.exe`。启动参数覆盖与多开隔离见 [launch/README.md](../launch/README.md)，共享支撑底座见 [.dev-tools/common/README.md](../.dev-tools/common/README.md)，本地一键隔离预览见 [.dev-tools/dev-preview/README.md](../.dev-tools/dev-preview/README.md)，应用验证插件说明见 [.dev-tools/general-verification-tools/README.md](../.dev-tools/general-verification-tools/README.md)。
 
-`verify-unit` 中四类测试运行器的分工范围是固定的：`.dev-tools/**/*.go` 由 `go -C .dev-tools test -count=1 ./...` 执行，`scripts/tests/**` 与 `.dev-tools/**/*.test.mjs` 由 `node --test` 执行，`src/**/*.test.ts` 由 Vitest 执行（配置见 `vitest.config.ts`），`src/**/*.property.test.ts` 由独立属性配置 `vitest.property.config.ts` 执行（`pnpm run test:property`，固定种子 `20261212`），互不误抓。
+`verify-unit` 中四类测试运行器的分工范围是固定的：`.dev-tools/**/*.go` 由 `go -C .dev-tools test -count=1 ./...` 执行，`scripts/tests/**` 与 `.dev-tools/**/*.test.mjs` 由 `node --test` 执行，`src/**/*.test.{ts,tsx}` 由 Vitest 执行（配置见 `vitest.config.ts`），`src/**/*.property.test.ts` 由独立属性配置 `vitest.property.config.ts` 执行（`pnpm run test:property`，固定种子 `20261212`），互不误抓。
 
 Rust 侧属性测试使用 `proptest`（仅 `[dev-dependencies]`）。所有 `proptest!` 显式关闭 `failure_persistence`，`atom-test-rust` 跑完即止，不会在源码树生成 `proptest-regressions/`。
 
@@ -142,5 +142,5 @@ gh pr create --base main --head feat/your-feature
 gh run watch --interval 30 --exit-status
 ```
 
-<!-- edm-dep: package.json @ 13a85a34b1a0 -->
+<!-- edm-dep: package.json @ fc96cef71c7a -->
 <!-- edm-dep: eucli-run.json @ 507f6df8b3ec -->

@@ -7,7 +7,7 @@ import ts from 'typescript'
 // 1. 清单既声明存量文件分组，也声明历史排除范围与控制层白名单；
 //    eslint.config.mjs 与契约测试共用同一份清单，禁止两处各维护一套名单。
 // 2. 扫描基于 TypeScript AST，只统计真实调用与导入，注释和字符串不会误命中。
-// 3. 历史遗留目录/文件（旧插件体系）不进入扫描，新文件严格为 0。
+// 3. 历史排除字段已清空为 []，全量现役源码统一纳入扫描，新文件严格为 0。
 
 export type GovernanceRatchetManifest = {
   baselineCalls: {

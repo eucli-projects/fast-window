@@ -1,21 +1,11 @@
 {
   "$comment": "现役前端代码治理棘轮：冻结 2026-12-12 的存量调用与越权导入，只允许下降。新增文件严格为 0；清理存量后必须同步下调 baselineCalls 并移出对应清单，禁止为通过检查而调大任何列表或基线。",
   "baselineCalls": {
-    "useEffect": 41,
+    "useEffect": 28,
     "timer": 10
   },
-  "legacyExcludedDirectories": [
-    "src/plugins"
-  ],
-  "legacyExcludedFiles": [
-    "src/PluginCard.tsx",
-    "src/PluginContextMenu.tsx",
-    "src/PluginDetailDialog.tsx",
-    "src/PluginListView.tsx",
-    "src/PluginUninstallDialog.tsx",
-    "src/usePlugins.ts",
-    "src/components/ImportPluginDialog.tsx"
-  ],
+  "legacyExcludedDirectories": [],
+  "legacyExcludedFiles": [],
   "controlledTauriDirectories": [
     "src/host"
   ],
@@ -24,9 +14,7 @@
   ],
   "complexityExemptFiles": [
     "src/App.tsx",
-    "src/TitleBar.tsx",
     "src/apps/AppDetailDialog.tsx",
-    "src/apps/AppRegistrationPanel.tsx",
     "src/components/HostUpdatePanel.tsx",
     "src/components/SettingsView.tsx"
   ],
@@ -36,7 +24,6 @@
     "src/apps/AppRegistrationPanel.tsx",
     "src/appStore/useStoreTasks.ts",
     "src/components/AppStoreView.tsx",
-    "src/components/BrowserBarWindow.tsx",
     "src/components/HostDevToolsPanel.tsx",
     "src/components/SettingsView.tsx",
     "src/components/WallpaperViewEditorDialog.tsx",
@@ -62,7 +49,6 @@
     "src/appStore/localApps.ts",
     "src/appStore/storeTasks.ts",
     "src/appStore/useStoreTasks.ts",
-    "src/components/BrowserBarWindow.tsx",
     "src/components/SettingsView.tsx",
     "src/components/hostAppearance.tsx",
     "src/devConsole/devConsoleApi.ts",

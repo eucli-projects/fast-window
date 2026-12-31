@@ -21,7 +21,13 @@ export function snapshotSchemaDir(schemaDir) {
   }
   for (const entry of fs.readdirSync(schemaDir, { withFileTypes: true })) {
     if (!entry.isFile() || !isJsonFileName(entry.name)) continue
-    files.set(entry.name, fs.readFileSync(path.join(schemaDir, entry.name)))
+    const filePath = path.join(schemaDir, entry.name)
+    const stat = fs.statSync(filePath)
+    files.set(entry.name, {
+      bytes: fs.readFileSync(filePath),
+      atime: stat.atime,
+      mtime: stat.mtime,
+    })
   }
   return { schemaDir, genDir, existed: true, genExisted, files }
 }
@@ -43,7 +49,7 @@ export function restoreSchemaDir(snapshot, { log } = {}) {
   const restored = []
   const removed = []
 
-  for (const [name, originalBytes] of files) {
+  for (const [name, original] of files) {
     const filePath = path.join(schemaDir, name)
     let currentBytes = null
     try {
@@ -51,9 +57,10 @@ export function restoreSchemaDir(snapshot, { log } = {}) {
     } catch {
       currentBytes = null
     }
-    if (currentBytes && currentBytes.equals(originalBytes)) continue
+    if (currentBytes && currentBytes.equals(original.bytes)) continue
     try {
-      fs.writeFileSync(filePath, originalBytes)
+      fs.writeFileSync(filePath, original.bytes)
+      fs.utimesSync(filePath, original.atime, original.mtime)
       restored.push(name)
       log?.(`已恢复受控 schema：${filePath}`)
     } catch (error) {

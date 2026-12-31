@@ -21,7 +21,7 @@ fn read_json_object(path: &Path) -> Option<serde_json::Map<String, Value>> {
     }
 }
 
-/// 仅迁移单个插件的存储布局（幂等、可重复执行）。
+/// 迁移单个存储命名空间（当前用于宿主 `__app`）的旧布局（幂等、可重复执行）。
 ///
 /// - 旧1：`data/<pluginId>.json`
 /// - 旧2：`data/<pluginId>/storage.json`（对象 map）
@@ -116,7 +116,7 @@ pub fn migrate_plugin_storage(app: &tauri::AppHandle, plugin_id: &str) -> Result
     Ok(changed)
 }
 
-/// 宿主数据迁移（不触碰插件数据）。
+/// 宿主数据迁移（壁纸与主配置迁入 `data/__app/`）。
 ///
 /// - `data/app.json` -> `data/__app/app.json`
 /// - `data/wallpaper/*` -> `data/__app/wallpaper/*`

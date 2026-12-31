@@ -23,6 +23,9 @@ import {
   clickByText,
   collectDiagnostics,
   countBySelector,
+  dragBetweenPoints,
+  dragBetweenSelectors,
+  evaluate,
   fetchJson,
   launchHeadlessBrowser,
   navigate,
@@ -42,7 +45,7 @@ import {
 } from '../../common/host-harness/runtime.mjs'
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url)
-export const SEARCH_LABEL = '搜索应用或插件'
+export const SEARCH_LABEL = '搜索应用'
 
 export function parseArgs(argv = []) {
   const options = { help: false }
@@ -149,20 +152,123 @@ async function runVerification(startedAt) {
     if (!initialText.includes('Browser Direct Demo') || !initialText.includes('Browser Direct Ledger')) {
       throw new VerificationError(`主页未展示预期的已注册应用：${initialText.slice(0, 400)}`)
     }
-    const initialItems = await countBySelector(connection, '[data-plugin-id]')
+    const initialItems = await countBySelector(connection, '[data-home-item-id]')
     if (initialItems !== 3) {
       throw new VerificationError(`主页应仅展示两个应用和一个快捷入口，实际有 ${initialItems} 项`)
     }
-    if (await countBySelector(connection, '[aria-label="能力登记簿"], [data-plugin-id^="app-capability:"]')) {
-      throw new VerificationError('主页仍显示宿主能力消费入口')
+    if (await countBySelector(connection, '[aria-label="能力登记簿"], [data-home-item-id^="app-capability:"], [aria-label="导入插件"], [aria-label="拖拽排序模式"], [aria-label="切换为网格布局"]')) {
+      throw new VerificationError('主页仍显示已退役的能力消费、导入插件、旧布局切换或拖拽模式按钮')
     }
     pass('home app entries', `items=${initialItems}`)
     report.steps.push({ step: 'home-entries', status: 'pass', items: initialItems })
 
+    // 验证纯单图标自由桌面网格日常直接拖拽：
+    // 1. 拖到任意空格 (4, 2) 且邻居不左移跳动；
+    // 2. 拖到已占格 (2, 0) 实现精准互换；
+    // 3. 刷新后坐标完整保留。
+    const readDesktopCoords = () =>
+      evaluate(
+        connection,
+        `Object.fromEntries(Array.from(document.querySelectorAll('[data-testid="home-desktop-grid"] [data-home-item-id]')).map(el => [
+          el.getAttribute('data-home-item-id'),
+          { col: Number(el.getAttribute('data-grid-col')), row: Number(el.getAttribute('data-grid-row')) },
+        ]))`,
+      )
+
+    await waitForExpression(
+      connection,
+      `!!document.querySelector('[data-testid="home-desktop-grid"]')
+        && Number(document.querySelector('[data-testid="home-desktop-grid"]')?.getAttribute('data-grid-columns')) >= 5`,
+      { timeoutMs: 10_000, description: '纯单图标自由桌面网格就绪' },
+    )
+    const initialCoords = await readDesktopCoords()
+    const targetEmptyPoint = await evaluate(
+      connection,
+      `(() => {
+        const grid = document.querySelector('[data-testid="home-desktop-grid"]')?.getBoundingClientRect()
+        const src = document.querySelector('[data-home-item-id="app:browser-direct-demo"]')?.getBoundingClientRect()
+        if (!grid || !src) return null
+        return {
+          x1: src.left + src.width / 2,
+          y1: src.top + src.height / 2,
+          x2: grid.left + 4 * (104 + 8) + 52,
+          y2: grid.top + 2 * (116 + 8) + 58,
+        }
+      })()`,
+    )
+    await dragBetweenPoints(connection, targetEmptyPoint)
+    await waitForExpression(
+      connection,
+      `(() => {
+        const el = document.querySelector('[data-home-item-id="app:browser-direct-demo"]')
+        return el?.getAttribute('data-grid-col') === '4' && el?.getAttribute('data-grid-row') === '2'
+      })()`,
+      { timeoutMs: 10_000, description: '日常直接拖拽图标到任意空格 (4, 2)' },
+    )
+    const coordsAfterEmptyDrop = await readDesktopCoords()
+    if (
+      coordsAfterEmptyDrop['app-shortcut:browser-direct-demo:open']?.col !== initialCoords['app-shortcut:browser-direct-demo:open']?.col
+      || coordsAfterEmptyDrop['app:browser-direct-ledger']?.col !== initialCoords['app:browser-direct-ledger']?.col
+    ) {
+      throw new VerificationError(
+        `拖到空格后邻居坐标意外跳动：before=${JSON.stringify(initialCoords)} after=${JSON.stringify(coordsAfterEmptyDrop)}`,
+      )
+    }
+
+    // 再把 (4, 2) 拖到已被占用的 Ledger 格子上，验证互换位置且第三方不变
+    const ledgerBeforeSwap = coordsAfterEmptyDrop['app:browser-direct-ledger']
+    await dragBetweenSelectors(
+      connection,
+      '[data-home-item-id="app:browser-direct-demo"]',
+      '[data-home-item-id="app:browser-direct-ledger"]',
+    )
+    await waitForExpression(
+      connection,
+      `(() => {
+        const demo = document.querySelector('[data-home-item-id="app:browser-direct-demo"]')
+        const ledger = document.querySelector('[data-home-item-id="app:browser-direct-ledger"]')
+        return demo?.getAttribute('data-grid-col') === '${ledgerBeforeSwap.col}'
+          && demo?.getAttribute('data-grid-row') === '${ledgerBeforeSwap.row}'
+          && ledger?.getAttribute('data-grid-col') === '4'
+          && ledger?.getAttribute('data-grid-row') === '2'
+      })()`,
+      { timeoutMs: 10_000, description: '拖到已占格子后精准互换坐标' },
+    )
+    const coordsAfterSwap = await readDesktopCoords()
+
+    // 用一次性 MutationObserver 捕获短驻 Toast，避免 900ms 自动关闭在 CI 负载抖动下被轮询漏采。
+    await evaluate(
+      connection,
+      `(() => {
+        window.__fwSeenRefreshToast = false
+        const observer = new MutationObserver(() => {
+          if ((document.body.innerText || '').includes('已刷新')) {
+            window.__fwSeenRefreshToast = true
+            observer.disconnect()
+          }
+        })
+        observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+      })()`,
+    )
+    await clickByAriaLabel(connection, '刷新')
+    await waitForExpression(
+      connection,
+      `window.__fwSeenRefreshToast === true`,
+      { timeoutMs: 10_000, description: '刷新主页列表完成' },
+    )
+    const coordsAfterRefresh = await readDesktopCoords()
+    if (JSON.stringify(coordsAfterRefresh) !== JSON.stringify(coordsAfterSwap)) {
+      throw new VerificationError(
+        `刷新主页后保存的自由网格坐标丢失：expected=${JSON.stringify(coordsAfterSwap)} actual=${JSON.stringify(coordsAfterRefresh)}`,
+      )
+    }
+    pass('home desktop free-grid drag', 'empty-cell(4,2) + swap + refresh verified')
+    report.steps.push({ step: 'home-desktop-free-grid', status: 'pass', afterSwap: coordsAfterSwap })
+
     await setInputByAriaLabel(connection, SEARCH_LABEL, 'ledger')
     await waitForExpression(
       connection,
-      `document.querySelectorAll('[data-plugin-id]').length === 1
+      `document.querySelectorAll('[data-home-item-id]').length === 1
         && (document.body.innerText || '').includes('Browser Direct Ledger')`,
       { timeoutMs: 10_000, description: '搜索过滤到 Ledger' },
     )
@@ -171,15 +277,15 @@ async function runVerification(startedAt) {
     await setInputByAriaLabel(connection, SEARCH_LABEL, '打开主面板')
     await waitForExpression(
       connection,
-      `document.querySelectorAll('[data-plugin-id]').length === 1
-        && !!document.querySelector('[data-plugin-id="app-shortcut:browser-direct-demo:open"]')`,
+      `document.querySelectorAll('[data-home-item-id]').length === 1
+        && !!document.querySelector('[data-home-item-id="app-shortcut:browser-direct-demo:open"]')`,
       { timeoutMs: 10_000, description: '搜索过滤到已登记的快捷入口' },
     )
     pass('home shortcut search', 'shortcut=open items=1')
     report.steps.push({ step: 'shortcut-search', status: 'pass' })
 
     await setInputByAriaLabel(connection, SEARCH_LABEL, '')
-    await waitForExpression(connection, `document.querySelectorAll('[data-plugin-id]').length === ${initialItems}`, {
+    await waitForExpression(connection, `document.querySelectorAll('[data-home-item-id]').length === ${initialItems}`, {
       timeoutMs: 10_000,
       description: '清空搜索恢复列表',
     })
@@ -190,7 +296,27 @@ async function runVerification(startedAt) {
       timeoutMs: 10_000,
       description: '设置页常规面板',
     })
-    pass('settings view', 'general panel visible')
+    const settingsTabsText = await bodyText(connection)
+    if (settingsTabsText.includes('插件管理') || settingsTabsText.includes('WebView')) {
+      throw new VerificationError('设置页仍残留已退役的插件管理或 WebView 分类')
+    }
+    const tabsLayout = await evaluate(
+      connection,
+      `(() => {
+        const row = document.querySelector('[data-testid="settings-tabs-row"]')?.getBoundingClientRect()
+        const pill = document.querySelector('[data-testid="settings-tabs-pill"]')?.getBoundingClientRect()
+        if (!row || !pill || row.width <= 0 || pill.width <= 0) return null
+        return {
+          rowWidth: row.width,
+          pillWidth: pill.width,
+          centerDiff: Math.abs((pill.left + pill.width / 2) - (row.left + row.width / 2)),
+        }
+      })()`,
+    )
+    if (!tabsLayout || tabsLayout.pillWidth >= tabsLayout.rowWidth - 16 || tabsLayout.centerDiff > 2) {
+      throw new VerificationError(`设置页分类胶囊未按内容自然收束并居中：${JSON.stringify(tabsLayout)}`)
+    }
+    pass('settings view', `general panel visible; pill centered (width=${Math.round(tabsLayout.pillWidth)}/${Math.round(tabsLayout.rowWidth)})`)
 
     await clickByText(connection, '[role="tab"]', '外观')
     await waitForExpression(connection, `(document.body.innerText || '').includes('壁纸背景（主窗口）')`, {
@@ -255,15 +381,18 @@ async function runVerification(startedAt) {
       description: '从商店返回主页',
     })
 
-    // 宿主定期更新徽章预览链路：验证左侧醒目胶囊展示、点击跳转宿主更新、频率切换与 × 独立忽略。
-    const previewUrl = `${baseUrl}?previewHostUpdate=1.11.0`
+    // 宿主定期更新徽章 + 应用更新转圈动效预览链路：
+    const previewUrl = `${baseUrl}?previewHostUpdate=1.11.0&previewAppUpdating=browser-direct-demo`
     await navigate(connection, previewUrl, { timeoutMs: 30_000 })
     await waitForExpression(
       connection,
       `!!document.querySelector('[data-testid="host-update-badge"]')
-        && (document.querySelector('[data-testid="host-update-badge"]')?.textContent || '').includes('发现新版本 v1.11.0')`,
-      { timeoutMs: 15_000, description: '顶部栏左侧显示新版本胶囊徽章' },
+        && (document.querySelector('[data-testid="host-update-badge"]')?.textContent || '').includes('发现新版本 v1.11.0')
+        && !!document.querySelector('[data-home-item-id="app:browser-direct-demo"] [data-testid="home-item-updating-ring"]')
+        && !document.querySelector('[data-home-item-id="app:browser-direct-ledger"] [data-testid="home-item-updating-ring"]')`,
+      { timeoutMs: 15_000, description: '顶部栏新版本胶囊与应用图标更新转圈动效挂载' },
     )
+    pass('home updating icon ring', 'app=browser-direct-demo ring visible')
     pass('host update badge mount', 'version=1.11.0')
 
     await clickByAriaLabel(connection, '发现新版本 v1.11.0，点击前往宿主更新')

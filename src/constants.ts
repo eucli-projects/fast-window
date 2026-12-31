@@ -1,34 +1,26 @@
-import type { ComponentType } from 'react'
-import type { PluginCapability, PluginManifest } from './plugins/pluginContract'
 import { HOST_APP_TITLE } from './hostProfile'
 
 export const APP_TITLE = HOST_APP_TITLE
 
 export const APP_STORAGE_ID = '__app'
-export const PLUGIN_ORDER_KEY = 'pluginOrder'
-export const PLUGIN_BROWSE_LAYOUT_KEY = 'pluginBrowseLayout'
-export const DISABLED_PLUGINS_KEY = 'disabledPlugins'
+export const HOME_DESKTOP_POSITIONS_KEY = 'homeDesktopPositions'
+export const LEGACY_HOME_ITEM_ORDER_KEY = 'homeItemOrder'
 export const HOST_AUTO_UPDATE_CHECK_ENABLED_KEY = 'hostAutoUpdateCheckEnabled'
 export const HOST_AUTO_UPDATE_CHECK_INTERVAL_MINUTES_KEY = 'hostAutoUpdateCheckIntervalMinutes'
 export const HOST_UPDATE_DISMISSED_VERSION_KEY = 'hostUpdateDismissedVersion'
 export const DEFAULT_APP_STORE_CATALOG_URL = 'https://raw.githubusercontent.com/eucli-projects/fast-window-plugins-download/main/catalog.json'
 
-export interface Plugin {
+export interface HomeListItem {
   id: string
+  kind: 'app' | 'appShortcut'
+  appId: string
+  shortcutId?: string
   name: string
   description: string
   icon: string
   keyword?: string
-  requires?: PluginCapability[]
-  backgroundCode?: string
-  manifest?: PluginManifest
-  disabled: boolean
-  component: ComponentType<{ onBack: () => void }>
-  appStatus?: {
-    type: 'registered-app'
-    running: boolean
-  }
+  running: boolean
+  updating?: boolean
+  updatingLabel?: string
   iconBadge?: 'shortcut-command'
 }
-
-export type PluginBrowseLayout = 'list' | 'grid' | 'icon'
