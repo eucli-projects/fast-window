@@ -1,6 +1,7 @@
 import { Box, ButtonBase, IconButton, Typography } from '@mui/material'
 import { alpha, keyframes, type Theme } from '@mui/material/styles'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
+import { TITLEBAR_NO_DRAG_ATTR } from '../host/titlebarWindowGesture'
 
 const pulseGlow = keyframes`
   0%, 100% {
@@ -36,7 +37,6 @@ function capsuleContainerSx(theme: Theme) {
     boxShadow: `0 4px 14px ${alpha(theme.palette.primary.main, 0.3)}, 0 1px 3px ${alpha(theme.palette.common.black, 0.14)}`,
     overflow: 'hidden',
     transition: 'transform 160ms ease, background-color 160ms ease, box-shadow 160ms ease',
-    WebkitAppRegion: 'no-drag',
     '&:hover': {
       transform: 'translateY(calc(-50% - 0.5px))',
       backgroundColor: theme.palette.primary.dark,
@@ -51,7 +51,7 @@ export default function HostUpdateTitleBadge({ version, onOpen, onDismiss }: Hos
       role="group"
       aria-label={`发现新版本 v${version}`}
       data-testid="host-update-badge"
-      data-tauri-drag-region="false"
+      {...{ [TITLEBAR_NO_DRAG_ATTR]: 'true' }}
       sx={capsuleContainerSx}
     >
       <ButtonBase

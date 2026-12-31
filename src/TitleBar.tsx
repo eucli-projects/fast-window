@@ -8,6 +8,11 @@ import StorefrontRoundedIcon from '@mui/icons-material/StorefrontRounded'
 import NavigateBeforeRoundedIcon from '@mui/icons-material/NavigateBeforeRounded'
 import NavigateNextRoundedIcon from '@mui/icons-material/NavigateNextRounded'
 import HostUpdateTitleBadge from './components/HostUpdateTitleBadge'
+import {
+  handleTitlebarMouseDown,
+  TITLEBAR_DRAG_SURFACE_ATTR,
+  TITLEBAR_NO_DRAG_ATTR,
+} from './host/titlebarWindowGesture'
 
 export interface TitleBarProps {
   title: string
@@ -49,7 +54,8 @@ export default function TitleBar(props: TitleBarProps) {
   } = props
   return (
     <Box
-      data-tauri-drag-region="true"
+      {...{ [TITLEBAR_DRAG_SURFACE_ATTR]: 'true' }}
+      onMouseDown={handleTitlebarMouseDown}
       sx={{
         height: 40,
         display: 'flex',
@@ -64,13 +70,23 @@ export default function TitleBar(props: TitleBarProps) {
           ? `blur(${Math.max(0, Math.min(40, typeof translucentBlur === 'number' ? translucentBlur : 12))}px)`
           : undefined,
         boxShadow: translucent ? (theme: any) => `0 10px 28px ${alpha(theme.palette.common.black, 0.06)}` : 'none',
-        WebkitAppRegion: 'drag',
+        userSelect: 'none',
       }}
     >
       {onBack ? (
         <Box
-          data-tauri-drag-region="false"
-          sx={{ position: 'absolute', left: 6, display: 'flex', alignItems: 'center', gap: 0.5, WebkitAppRegion: 'no-drag' }}
+          {...{ [TITLEBAR_NO_DRAG_ATTR]: 'true' }}
+          sx={{
+            position: 'absolute',
+            left: 0,
+            top: 0,
+            bottom: 0,
+            pl: 0.75,
+            pr: 0.5,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 0.5,
+          }}
         >
           <IconButton aria-label="返回" size="small" onClick={onBack}>
             <ArrowBackRoundedIcon fontSize="small" />
@@ -80,8 +96,18 @@ export default function TitleBar(props: TitleBarProps) {
 
       {!onBack ? (
         <Box
-          data-tauri-drag-region="false"
-          sx={{ position: 'absolute', right: 6, display: 'flex', alignItems: 'center', gap: 0.5, WebkitAppRegion: 'no-drag' }}
+          {...{ [TITLEBAR_NO_DRAG_ATTR]: 'true' }}
+          sx={{
+            position: 'absolute',
+            right: 0,
+            top: 0,
+            bottom: 0,
+            pl: 0.5,
+            pr: 0.75,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 0.5,
+          }}
         >
           {onPrevWallpaper && onNextWallpaper ? (
             <>
