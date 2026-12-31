@@ -101,11 +101,6 @@ func discoverLintConfigs(absRoot string) discoveredConfigs {
 			if p != absRoot && isLintBaselineSkipDir(d.Name()) {
 				return filepath.SkipDir
 			}
-			// Retired legacy reference plugins under top-level plugins/ are not built or linted
-			// by the host toolchain (see docs/development.md & eslint.config.mjs).
-			if relDir, rerr := filepath.Rel(absRoot, p); rerr == nil && filepath.ToSlash(relDir) == "plugins" {
-				return filepath.SkipDir
-			}
 			return nil
 		}
 		rel, err := filepath.Rel(absRoot, p)

@@ -69,11 +69,6 @@ func checkFileSizeLimits(absRoot string) []toolutil.Finding {
 			if p != absRoot && sizeCheckSkipDirs[d.Name()] {
 				return filepath.SkipDir
 			}
-			// Retired legacy iframe reference plugins under top-level plugins/ are excluded
-			// from strict build/lint gates (see docs/development.md & eslint.config.mjs).
-			if relDir, rerr := filepath.Rel(absRoot, p); rerr == nil && filepath.ToSlash(relDir) == "plugins" {
-				return filepath.SkipDir
-			}
 			return nil
 		}
 		if f, hit := inspectSingleFileSize(absRoot, p, d.Name()); hit {

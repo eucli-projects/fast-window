@@ -73,13 +73,12 @@ export default defineConfig(({ command }) => {
       // 端口取自启动配置（launch/launch.local.json 的 devServerPort），缺省 1420。
       port: devServerPort(),
       strictPort: true,
-      // 排除 Rust 构建产物、双 crate、旧插件源码与生成目录：
+      // 排除 Rust 构建产物、双 crate 与生成目录：
       // 这些目录动辄上万个文件，纳入监听会让文件监视器与冷启动扫描严重超时。
       watch: {
         ignored: [
           '**/src-tauri/**',
           '**/fastwindow-cli/**',
-          '**/plugins/**',
           '**/dist/**',
           '**/.tmp/**',
         ],

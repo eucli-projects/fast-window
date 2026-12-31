@@ -105,7 +105,6 @@ export default tseslint.config(
       'dist-ssr/**',
       'src-tauri/**',
       'fastwindow-cli/**',
-      'plugins/**',
       '.dev-tools/**',
       '.tmp/**',
       ...legacyIgnores,
