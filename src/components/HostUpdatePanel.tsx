@@ -1,15 +1,19 @@
-import { useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material'
 import type { Theme } from '@mui/material/styles'
 import type { HostUpdateEntry } from '../appStore/catalogTypes'
+import type { HostUpdateCheckResult } from '../hostUpdate/hostUpdateClient'
 import { downloadHostUpdateMsi, installHostUpdateMsi, type HostUpdateDownloadResult } from '../hostUpdate/hostUpdateInstaller'
-import { useHostUpdateCheck } from '../hostUpdate/useHostUpdateCheck'
+import type { HostUpdateCheckState } from '../hostUpdate/useHostUpdateCheck'
 import { hostToast } from '../host/hostPrimitives'
 import { hostButtonSx } from './hostUiStyles'
 
 type HostUpdatePanelProps = {
   currentVersion: string
   panelSx: (theme: Theme) => object
+  checkState: HostUpdateCheckState
+  onCheck: () => Promise<HostUpdateCheckResult | null>
+  focusOnMount?: boolean
 }
 
 function toast(message: string) {
@@ -22,11 +26,26 @@ function formatBytes(sizeBytes?: number): string {
   return `${mb.toFixed(mb >= 10 ? 0 : 1)} MB`
 }
 
-export default function HostUpdatePanel({ currentVersion, panelSx }: HostUpdatePanelProps) {
-  const { state, check } = useHostUpdateCheck(currentVersion)
+export default function HostUpdatePanel({
+  currentVersion,
+  panelSx,
+  checkState: state,
+  onCheck: check,
+  focusOnMount = false,
+}: HostUpdatePanelProps) {
   const [downloaded, setDownloaded] = useState<HostUpdateDownloadResult | null>(null)
   const [busy, setBusy] = useState<'download' | 'install' | ''>('')
   const [confirmInstall, setConfirmInstall] = useState(false)
+  const focusedOnceRef = useRef(false)
+  const attachFocusRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!focusOnMount || !node || focusedOnceRef.current) return
+      focusedOnceRef.current = true
+      node.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
+      node.focus?.({ preventScroll: true })
+    },
+    [focusOnMount],
+  )
 
   async function checkManually() {
     setDownloaded(null)
@@ -73,7 +92,16 @@ export default function HostUpdatePanel({ currentVersion, panelSx }: HostUpdateP
   const checking = state.kind === 'checking'
 
   return (
-    <Box sx={panelSx}>
+    <Box
+      ref={attachFocusRef}
+      id="settings-host-update-panel"
+      data-testid="host-update-panel"
+      tabIndex={-1}
+      sx={theme => ({
+        ...panelSx(theme),
+        outline: 'none',
+      })}
+    >
       <Stack spacing={1}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, alignItems: 'flex-start', flexWrap: 'wrap' }}>
           <Box>

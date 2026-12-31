@@ -1,5 +1,4 @@
-import { DEFAULT_APP_STORE_CATALOG_URL } from '../constants'
-import { fetchStoreCatalog } from '../appStore/catalogClient'
+import { fetchHostUpdateCatalog } from '../host/hostUpdateCatalog'
 import { cmpSemver, parseSemverStrict } from '../appStore/semver'
 import type { HostUpdateEntry } from '../appStore/catalogTypes'
 
@@ -12,7 +11,7 @@ export async function checkHostUpdate(currentVersion: string, signal?: AbortSign
   const current = parseSemverStrict(currentVersion)
   if (!current) throw new Error('当前宿主版本号不是 x.y.z 格式')
 
-  const catalog = await fetchStoreCatalog(DEFAULT_APP_STORE_CATALOG_URL, 25_000, signal)
+  const catalog = await fetchHostUpdateCatalog(signal)
   const host = catalog.host
   if (!host) return { status: 'missing', currentVersion }
 

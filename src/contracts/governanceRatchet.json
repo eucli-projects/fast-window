@@ -67,7 +67,6 @@
     "src/components/hostAppearance.tsx",
     "src/devConsole/devConsoleApi.ts",
     "src/hostUpdate/hostUpdateInstaller.ts",
-    "src/hostUpdate/hostUpdatePreferences.ts",
     "src/iconImageInput.ts",
     "src/shortcuts.ts",
     "src/wallpaper.ts"

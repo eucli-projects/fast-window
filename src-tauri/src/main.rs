@@ -33,6 +33,7 @@ mod host_actions;
 mod host_dialog;
 mod host_lifecycle;
 mod host_primitives;
+mod host_update_scheduler;
 mod host_updater;
 mod http_api;
 mod install_fs;
@@ -193,6 +194,7 @@ fn main() {
         app_service_config::app_service_config_save,
         host_updater::host_update_download_msi,
         host_updater::host_update_install_msi,
+        host_update_scheduler::host_update_schedule_configure,
         // v3 稳定 process 命令入口（v2 旧命令仍保留在后面）
         process_commands::process_open_external_url,
         process_commands::process_open_external_uri,
