@@ -15,8 +15,8 @@ use crate::{
 use super::install::is_short_icon_text;
 use super::{
     normalize_app_id, normalize_version, AppPackageCommand, AppPackageManifest,
-    AppStoreInstallRequest, ExtractedAppPackage, PackageTaskObserver, FW_APP_MANIFEST,
-    TASK_CANCELED_MESSAGE,
+    AppStoreInstallRequest, ExtractedAppPackage, PackageTaskObserver, ReservedNameExemption,
+    FW_APP_MANIFEST, TASK_CANCELED_MESSAGE,
 };
 
 const APP_PACKAGE_MAX_ZIP_BYTES: u64 = 200 * 1024 * 1024;
@@ -24,6 +24,12 @@ const APP_PACKAGE_MAX_EXTRACT_BYTES: usize = 500 * 1024 * 1024;
 const APP_PACKAGE_MAX_FILES: usize = 4096;
 const EXTRACT_COPY_CHUNK_BYTES: usize = 64 * 1024;
 pub(super) const APP_ICON_DATA_URL_MAX_LEN: usize = 700 * 1024;
+const RESERVED_EXEMPTION_NAME_MAX_LEN: usize = 64;
+const RESERVED_EXEMPTION_REASON_MAX_LEN: usize = 240;
+/// 扁平便携包默认受保护的顶层目录名：禁止安装包无豁免写入，防止覆盖用户数据或缓存。
+/// 若某个应用自身运行时必须随包携带同名只读资产目录，须在 `fw-app.json` 的
+/// `reservedNameExemptions` 中显式声明豁免。
+const RESERVED_TOP_LEVEL_PACKAGE_ENTRIES: &[&str] = &["package", "data", "webview2"];
 
 /// 下载应用压缩包到临时文件并完成 sha256 校验；取消或失败时释放句柄并清理临时文件。
 pub(crate) async fn download_app_package(
@@ -92,7 +98,14 @@ pub(crate) fn extract_app_package(
     }
     std::fs::create_dir_all(&tmp_dir).map_err(|e| format!("创建临时目录失败: {e}"))?;
 
-    if let Err(e) = extract_zip_tree(&mut zip, &prefix, &tmp_dir, observer, total_entries) {
+    if let Err(e) = extract_zip_tree(
+        &mut zip,
+        &prefix,
+        &tmp_dir,
+        &manifest.reserved_name_exemptions,
+        observer,
+        total_entries,
+    ) {
         let _ = std::fs::remove_dir_all(&tmp_dir);
         return Err(e);
     }
@@ -183,7 +196,13 @@ pub(super) fn validate_package_manifest(
             expected_version, version
         ));
     }
+    validate_reserved_name_exemptions(&manifest.reserved_name_exemptions)?;
     let exe = safe_relative_path_no_curdir(&manifest.package.windows_executable)?;
+    assert_not_reserved_package_path(
+        &exe,
+        "fw-app.package.windowsExecutable",
+        &manifest.reserved_name_exemptions,
+    )?;
     if !exe
         .extension()
         .and_then(|s| s.to_str())
@@ -192,9 +211,69 @@ pub(super) fn validate_package_manifest(
     {
         return Err("fw-app.package.windowsExecutable 必须指向 .exe 文件".to_string());
     }
-    validate_icon(manifest.package.icon.as_deref(), "fw-app.package.icon")?;
+    validate_icon(
+        manifest.package.icon.as_deref(),
+        "fw-app.package.icon",
+        &manifest.reserved_name_exemptions,
+    )?;
     validate_app_type_consistency(manifest)?;
-    validate_commands(&manifest.commands)?;
+    validate_commands(&manifest.commands, &manifest.reserved_name_exemptions)?;
+    Ok(())
+}
+
+fn validate_reserved_name_exemptions(exemptions: &[ReservedNameExemption]) -> Result<(), String> {
+    let mut seen = BTreeMap::<String, ()>::new();
+    for (index, item) in exemptions.iter().enumerate() {
+        let name = item.name.trim();
+        let reason = item.reason.trim();
+        if name.is_empty() || name.len() > RESERVED_EXEMPTION_NAME_MAX_LEN {
+            return Err(format!("fw-app.reservedNameExemptions[{index}].name 不合法"));
+        }
+        if name == "." || name == ".." || name.contains('/') || name.contains('\\') {
+            return Err(format!(
+                "fw-app.reservedNameExemptions[{index}].name 必须是单个目录名: {name}"
+            ));
+        }
+        if reason.is_empty() || reason.len() > RESERVED_EXEMPTION_REASON_MAX_LEN {
+            return Err(format!(
+                "fw-app.reservedNameExemptions[{index}].reason 不能为空且不得超过 {RESERVED_EXEMPTION_REASON_MAX_LEN} 字符"
+            ));
+        }
+        let key = name.to_ascii_lowercase();
+        if seen.insert(key, ()).is_some() {
+            return Err(format!(
+                "fw-app.reservedNameExemptions[{index}].name 重复: {name}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn is_reserved_name_exempted(exemptions: &[ReservedNameExemption], name: &str) -> bool {
+    exemptions
+        .iter()
+        .any(|item| item.name.trim().eq_ignore_ascii_case(name))
+}
+
+fn assert_not_reserved_package_path(
+    rel: &Path,
+    field: &str,
+    exemptions: &[ReservedNameExemption],
+) -> Result<(), String> {
+    let Some(std::path::Component::Normal(first)) = rel.components().next() else {
+        return Ok(());
+    };
+    let Some(first_str) = first.to_str() else {
+        return Ok(());
+    };
+    let is_reserved = RESERVED_TOP_LEVEL_PACKAGE_ENTRIES
+        .iter()
+        .any(|reserved| reserved.eq_ignore_ascii_case(first_str));
+    if is_reserved && !is_reserved_name_exempted(exemptions, first_str) {
+        return Err(format!(
+            "安装包不允许包含保留顶层目录（{first_str}）（位于 {field}）；若该目录确为程序运行资产，请在 fw-app.json 的 reservedNameExemptions 中显式声明豁免"
+        ));
+    }
     Ok(())
 }
 
@@ -207,7 +286,11 @@ pub(super) fn validate_app_type_consistency(manifest: &AppPackageManifest) -> Re
     }
 }
 
-fn validate_icon(icon: Option<&str>, field: &str) -> Result<(), String> {
+fn validate_icon(
+    icon: Option<&str>,
+    field: &str,
+    exemptions: &[ReservedNameExemption],
+) -> Result<(), String> {
     let Some(icon) = icon.map(str::trim).filter(|icon| !icon.is_empty()) else {
         return Ok(());
     };
@@ -217,11 +300,15 @@ fn validate_icon(icon: Option<&str>, field: &str) -> Result<(), String> {
     if icon.starts_with("data:image/") || is_short_icon_text(icon) {
         return Ok(());
     }
-    safe_relative_path_no_curdir(icon).map_err(|e| format!("{field} 不合法: {e}"))?;
+    let rel = safe_relative_path_no_curdir(icon).map_err(|e| format!("{field} 不合法: {e}"))?;
+    assert_not_reserved_package_path(&rel, field, exemptions)?;
     Ok(())
 }
 
-fn validate_commands(commands: &[AppPackageCommand]) -> Result<(), String> {
+fn validate_commands(
+    commands: &[AppPackageCommand],
+    exemptions: &[ReservedNameExemption],
+) -> Result<(), String> {
     if commands.len() > 128 {
         return Err("fw-app.commands 数量过多".to_string());
     }
@@ -238,6 +325,7 @@ fn validate_commands(commands: &[AppPackageCommand]) -> Result<(), String> {
         validate_icon(
             command.icon.as_deref(),
             &format!("fw-app.commands.icon[{id}]"),
+            exemptions,
         )?;
         if let Some(hotkey) = command
             .hotkey
@@ -267,6 +355,7 @@ fn extract_zip_tree(
     zip: &mut zip::ZipArchive<std::fs::File>,
     prefix: &str,
     tmp_dir: &Path,
+    exemptions: &[ReservedNameExemption],
     observer: &PackageTaskObserver,
     total_entries: usize,
 ) -> Result<(), String> {
@@ -290,6 +379,7 @@ fn extract_zip_tree(
 
         if zf.is_dir() {
             let rel = safe_relative_path_no_curdir(&rel_raw)?;
+            assert_not_reserved_package_path(&rel, &rel_raw, exemptions)?;
             let full = tmp_dir.join(rel);
             std::fs::create_dir_all(&full).map_err(|e| format!("创建目录失败: {e}"))?;
             continue;
@@ -300,6 +390,7 @@ fn extract_zip_tree(
             return Err("文件数量过多（>4096）".to_string());
         }
         let rel = safe_relative_path_no_curdir(&rel_raw)?;
+        assert_not_reserved_package_path(&rel, &rel_raw, exemptions)?;
         let full = tmp_dir.join(rel);
         if let Some(parent) = full.parent() {
             std::fs::create_dir_all(parent).map_err(|e| format!("创建目录失败: {e}"))?;

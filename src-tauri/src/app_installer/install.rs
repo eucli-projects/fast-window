@@ -14,13 +14,12 @@ use super::{
 pub(crate) async fn install_extracted_app_package(
     app: &AppHandle,
     package: ExtractedAppPackage,
-    app_container: PathBuf,
+    target_dir: PathBuf,
     existing: Option<Value>,
 ) -> Result<AppStoreInstallResult, String> {
     let app_id = package.manifest.id.trim().to_string();
-    let package_dir = crate::app_layout::app_package_dir(&app_container);
     let exe_rel = safe_relative_path_no_curdir(&package.manifest.package.windows_executable)?;
-    let exe_path = package_dir.join(exe_rel);
+    let exe_path = target_dir.join(exe_rel);
     let record = build_registered_app_record(
         &package.manifest,
         &exe_path,
@@ -28,15 +27,9 @@ pub(crate) async fn install_extracted_app_package(
         existing.as_ref(),
     )?;
 
-    let created_container = prepare_app_container(&app_container)?;
     let tag = format!("app-package-{app_id}");
-    let overlay = match begin_overlay_dir_from_tmp(&package_dir, &package.tmp_dir, &tag) {
-        Ok(overlay) => overlay,
-        Err(error) => {
-            cleanup_created_app_container(&app_container, created_container)?;
-            return Err(format!("安装应用失败: {error}"));
-        }
-    };
+    let overlay = begin_overlay_dir_from_tmp(&target_dir, &package.tmp_dir, &tag)
+        .map_err(|error| format!("安装应用失败: {error}"))?;
 
     let registry_result = match existing.as_ref() {
         Some(existing) => {
@@ -48,13 +41,9 @@ pub(crate) async fn install_extracted_app_package(
 
     if let Err(error) = registry_result {
         let rollback = overlay.rollback().err();
-        let cleanup = cleanup_created_app_container(&app_container, created_container).err();
         return Err(match rollback {
-            Some(rollback_error) => format_with_cleanup_error(
-                format!("注册应用失败: {error}; 回滚失败: {rollback_error}"),
-                cleanup,
-            ),
-            None => format_with_cleanup_error(format!("注册应用失败: {error}"), cleanup),
+            Some(rollback_error) => format!("注册应用失败: {error}; 回滚失败: {rollback_error}"),
+            None => format!("注册应用失败: {error}"),
         });
     }
     overlay.commit()?;
@@ -64,35 +53,6 @@ pub(crate) async fn install_extracted_app_package(
         version: package.manifest.version.trim().to_string(),
         path: exe_path.to_string_lossy().to_string(),
     })
-}
-
-fn prepare_app_container(app_container: &Path) -> Result<bool, String> {
-    if app_container.exists() {
-        if app_container.is_dir() {
-            return Ok(false);
-        }
-        return Err("应用安装路径已存在但不是目录，拒绝安装".to_string());
-    }
-    std::fs::create_dir_all(app_container).map_err(|e| format!("创建应用容器目录失败: {e}"))?;
-    Ok(true)
-}
-
-fn cleanup_created_app_container(app_container: &Path, created: bool) -> Result<(), String> {
-    if !created {
-        return Ok(());
-    }
-    match std::fs::remove_dir(app_container) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(format!("清理应用容器目录失败: {e}")),
-    }
-}
-
-fn format_with_cleanup_error(message: String, cleanup: Option<String>) -> String {
-    match cleanup {
-        Some(cleanup_error) => format!("{message}; {cleanup_error}"),
-        None => message,
-    }
 }
 
 /// 组装注册记录：写入注册事实（id、path）并原样保留既有注册信息。

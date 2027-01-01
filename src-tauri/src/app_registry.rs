@@ -511,6 +511,26 @@ fn save_registry_array(app: &AppHandle, items: &[Value]) -> Result<(), String> {
     crate::write_json_value(&path, &Value::Array(items.to_vec()))
 }
 
+/// 供启动早期一次性迁移使用：持宿主存储锁读取持久化注册记录，仅在回调返回 `Ok(true)` 时写回。
+/// 不触发热键刷新与前端事件，确保可在窗口和热键状态初始化之前安全执行。
+pub(crate) fn update_persisted_app_records_for_migration<F>(
+    app: &AppHandle,
+    mutator: F,
+) -> Result<bool, String>
+where
+    F: FnOnce(&mut [Value]) -> Result<bool, String>,
+{
+    let lock = crate::storage_lock_for(crate::APP_STORAGE_ID);
+    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+
+    let mut records = load_persisted_app_records_locked(app)?;
+    let changed = mutator(&mut records)?;
+    if changed {
+        save_registry_array(app, &records)?;
+    }
+    Ok(changed)
+}
+
 fn normalize_registry_records(registry: Vec<Value>) -> Result<Vec<Value>, String> {
     registry
         .iter()

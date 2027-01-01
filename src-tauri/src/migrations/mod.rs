@@ -2,6 +2,7 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 mod m003_host_files_into_app_dir;
+mod m004_flatten_desktop_app_packages;
 
 fn legacy_flat_json_path(app: &tauri::AppHandle, plugin_id: &str) -> PathBuf {
     crate::app_data_dir(app).join(format!("{plugin_id}.json"))
@@ -123,4 +124,9 @@ pub fn migrate_plugin_storage(app: &tauri::AppHandle, plugin_id: &str) -> Result
 /// - 更新 wallpaper 配置中的相对路径（`wallpaper/...` -> `__app/wallpaper/...`）
 pub fn migrate_host_files_into_app_dir(app: &tauri::AppHandle) -> Result<bool, String> {
     m003_host_files_into_app_dir::run(app)
+}
+
+/// 一次性启动前桌面应用拍平迁移（将历史 `package/` 子目录中的桌面应用提至根目录，跳过服务应用）。
+pub fn flatten_legacy_desktop_app_packages(app: &tauri::AppHandle) -> Result<bool, String> {
+    m004_flatten_desktop_app_packages::run(app)
 }

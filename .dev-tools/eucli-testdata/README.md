@@ -35,8 +35,8 @@ node .dev-tools/eucli-testdata/cli.mjs generate --out <目录> [选项]
         wallpaper.json                 # host-preferences 写入的壁纸偏好
     wallpapers/showcase.png            # host-preferences 写入的合法 PNG 占位图
   apps/
-    <app-id>/package/fw-app.json       # 合法 v5 清单
-    <app-id>/package/<app-id>.exe      # 合法占位可执行文件
+    <app-id>/fw-app.json               # 合法 v5 清单（扁平便携包根目录）
+    <app-id>/<app-id>.exe              # 合法占位可执行文件
   corrupt-config/                      # faults 预设：按子目录分置的损坏配置样本
   corrupt-packages/                    # faults 预设：按子目录分置的坏应用包样本
 ```

@@ -26,6 +26,7 @@ mod property_tests {
             },
             service: None,
             commands,
+            reserved_name_exemptions: Vec::new(),
         }
     }
 

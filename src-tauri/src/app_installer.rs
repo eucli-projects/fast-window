@@ -41,6 +41,17 @@ struct AppPackageManifest {
     service: Option<ServiceDeclaration>,
     #[serde(default)]
     commands: Vec<AppPackageCommand>,
+    #[serde(default)]
+    reserved_name_exemptions: Vec<ReservedNameExemption>,
+}
+
+/// 清单保留目录名豁免条目：当某个应用引擎/运行时本身必须随包携带与宿主保留名同名的
+/// 只读程序目录时，由应用清单自身显式声明豁免名与理由；宿主绝不硬编码任何具体框架或应用。
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ReservedNameExemption {
+    pub(crate) name: String,
+    pub(crate) reason: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -149,21 +160,30 @@ impl PackageTaskObserver {
 
 pub(crate) const TASK_CANCELED_MESSAGE: &str = "已取消";
 
-/// 安装目标准备结果：请求已归一化，安装容器已通过占用校验。
+/// 安装目标准备结果：请求已归一化，扁平安装目标目录已通过占用校验。
 /// 若命中的是失效记录，`existing_record`/`registry_id` 携带该记录，安装成功后据此覆盖修复。
 pub(crate) struct PreparedInstall {
     pub(crate) req: AppStoreInstallRequest,
-    pub(crate) app_container: PathBuf,
+    pub(crate) target_dir: PathBuf,
     pub(crate) existing_record: Option<Value>,
     pub(crate) registry_id: Option<String>,
 }
 
-/// 更新目标准备结果：来自已注册应用的登记事实。
+/// 更新目标准备结果：来自已注册应用的登记事实；`target_dir` 为当前应用真实清单目录
+/// （扁平应用就地扁平更新，尚未拍平的历史服务应用保持原位更新，不擅自挪动其内部数据）。
 pub(crate) struct PreparedUpdate {
     pub(crate) install_req: AppStoreInstallRequest,
-    pub(crate) app_container: PathBuf,
+    pub(crate) target_dir: PathBuf,
     pub(crate) registry_id: String,
     pub(crate) existing_record: Value,
+}
+
+/// 一次性启动前桌面迁移的识别结果：仅由 `app_installer` 唯一清单权威源判定。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LegacyDesktopPackageLocation {
+    pub(crate) container_dir: PathBuf,
+    pub(crate) legacy_package_dir: PathBuf,
+    pub(crate) executable_relative: PathBuf,
 }
 
 #[derive(Clone, Serialize)]
@@ -356,20 +376,20 @@ pub(crate) fn prepare_install_target(
     let install_root = PathBuf::from(req.install_dir.trim());
     ensure_writable_dir(&install_root)?;
 
-    let app_container = crate::app_layout::app_container_dir(&install_root, &req.expected_id);
+    let target_dir = crate::app_layout::app_install_dir(&install_root, &req.expected_id);
     // 失效记录的残留目录允许被本次安装覆盖，形成自愈。
     let replaceable = existing_record.as_ref().and_then(record_container_dir);
-    validate_install_target_available(&app_container, replaceable.as_deref())?;
+    validate_install_target_available(&target_dir, replaceable.as_deref())?;
 
     Ok(PreparedInstall {
         req,
-        app_container,
+        target_dir,
         existing_record,
         registry_id,
     })
 }
 
-/// 更新前置准备：归一化请求、定位已注册应用的安装容器与登记记录。
+/// 更新前置准备：归一化请求、定位已注册应用的实际清单目录与登记记录。
 pub(crate) fn prepare_update_target(
     app: &AppHandle,
     req: AppStoreUpdateRequest,
@@ -384,8 +404,8 @@ pub(crate) fn prepare_update_target(
             return Err(format!("已注册应用不可用，无法更新: {}", req.expected_id));
         }
     };
-    let app_container = existing.installed.app_container.clone();
-    if !app_container.is_dir() {
+    let target_dir = existing.installed.manifest_dir.clone();
+    if !target_dir.is_dir() {
         return Err("已注册应用安装目录不存在，拒绝更新".to_string());
     }
 
@@ -394,7 +414,7 @@ pub(crate) fn prepare_update_target(
         expected_sha256: req.expected_sha256,
         expected_id: req.expected_id,
         expected_version: req.expected_version,
-        install_dir: app_container
+        install_dir: target_dir
             .parent()
             .ok_or_else(|| "已注册应用安装目录没有父目录".to_string())?
             .to_string_lossy()
@@ -402,7 +422,7 @@ pub(crate) fn prepare_update_target(
     };
     Ok(PreparedUpdate {
         install_req,
-        app_container,
+        target_dir,
         registry_id: existing.registry_id,
         existing_record: existing.record,
     })
@@ -505,7 +525,7 @@ fn validate_install_target_available(
         return Ok(());
     }
     if dst_dir.join(FW_APP_MANIFEST).is_file()
-        || crate::app_layout::app_package_dir(dst_dir)
+        || crate::app_layout::legacy_app_package_dir(dst_dir)
             .join(FW_APP_MANIFEST)
             .is_file()
     {
@@ -522,7 +542,7 @@ fn record_container_dir(record: &Value) -> Option<PathBuf> {
         .map(str::trim)
         .filter(|path| !path.is_empty())?;
     let parent = Path::new(path).parent()?;
-    if crate::app_layout::is_package_dir(parent) {
+    if crate::app_layout::is_legacy_package_dir(parent) {
         parent.parent().map(Path::to_path_buf)
     } else {
         Some(parent.to_path_buf())
@@ -623,6 +643,37 @@ fn resolve_installed_app_from_exe(exe_path: &Path) -> Result<Option<ResolvedInst
             return Ok(None);
         }
     }
+}
+
+/// 判断一个已注册可执行文件是否属于「仍处于历史 `package/` 子目录中的桌面应用」。
+///
+/// 仅用于启动前一次性桌面应用拍平迁移：
+/// - 服务应用（`service-app`）明确返回 `Ok(None)`，保持原位不搬动；
+/// - 已经扁平的应用、或外层容器已存在 `fw-app.json` 的应用返回 `Ok(None)`；
+/// - 仅命中真实 `desktop-app` 且清单位于 `package/` 子目录时返回待拍平坐标。
+pub(crate) fn inspect_registered_desktop_app_for_flatten(
+    exe_path: &Path,
+) -> Result<Option<LegacyDesktopPackageLocation>, String> {
+    if !exe_path.is_file() {
+        return Ok(None);
+    }
+    let Some(installed) = resolve_installed_app_from_exe(exe_path)? else {
+        return Ok(None);
+    };
+    if installed.manifest.app_type.is_service() {
+        return Ok(None);
+    }
+    if !crate::app_layout::is_legacy_package_dir(&installed.manifest_dir) {
+        return Ok(None);
+    }
+    if installed.app_container.join(FW_APP_MANIFEST).exists() {
+        return Ok(None);
+    }
+    Ok(Some(LegacyDesktopPackageLocation {
+        container_dir: installed.app_container,
+        legacy_package_dir: installed.manifest_dir,
+        executable_relative: installed.executable_relative,
+    }))
 }
 
 /// 从已安装应用的可执行文件向上定位包清单，并取出包内内联的服务声明。
@@ -806,6 +857,8 @@ fn read_installed_manifest(path: &Path) -> Result<InstalledManifest, String> {
 
 #[cfg(test)]
 mod cancel_tests;
+#[cfg(test)]
+mod flat_layout_tests;
 #[cfg(test)]
 mod tests_unit;
 #[cfg(test)]

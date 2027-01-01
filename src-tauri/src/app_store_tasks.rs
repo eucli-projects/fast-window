@@ -142,7 +142,7 @@ struct StoreTaskPlan {
     app_name: String,
     action: StoreTaskAction,
     install_req: AppStoreInstallRequest,
-    app_container: PathBuf,
+    target_dir: PathBuf,
     existing_record: Option<Value>,
     registry_id: Option<String>,
 }
@@ -179,7 +179,7 @@ fn build_plan(app: &AppHandle, req: StoreTaskStartRequest) -> Result<StoreTaskPl
                 app_name,
                 action: StoreTaskAction::Install,
                 install_req: prepared.req,
-                app_container: prepared.app_container,
+                target_dir: prepared.target_dir,
                 existing_record: prepared.existing_record,
                 registry_id: prepared.registry_id,
             })
@@ -199,7 +199,7 @@ fn build_plan(app: &AppHandle, req: StoreTaskStartRequest) -> Result<StoreTaskPl
                 app_name,
                 action: StoreTaskAction::Update,
                 install_req: prepared.install_req,
-                app_container: prepared.app_container,
+                target_dir: prepared.target_dir,
                 existing_record: Some(prepared.existing_record),
                 registry_id: Some(prepared.registry_id),
             })
@@ -629,7 +629,7 @@ async fn run_store_task_steps(
     app_installer::install_extracted_app_package(
         app,
         package,
-        plan.app_container.clone(),
+        plan.target_dir.clone(),
         plan.existing_record.clone(),
     )
     .await?;

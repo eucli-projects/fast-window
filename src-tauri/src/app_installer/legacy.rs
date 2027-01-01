@@ -100,6 +100,7 @@ pub(super) fn parse_legacy_installed_manifest(
         },
         service,
         commands: sanitize_commands(legacy.commands, manifest_dir),
+        reserved_name_exemptions: Vec::new(),
     }))
 }
 
