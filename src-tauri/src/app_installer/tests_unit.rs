@@ -643,7 +643,7 @@ mod tests {
     // 破损包必须在写入既有版本之前被拒绝，且不留下临时目录。
 
     fn test_observer() -> PackageTaskObserver {
-        PackageTaskObserver::new(Arc::new(AtomicBool::new(false)), Arc::new(|_, _| {}))
+        PackageTaskObserver::new(TaskCancelToken::new(), Arc::new(|_, _| {}))
     }
 
     fn unique_test_root(name: &str) -> PathBuf {

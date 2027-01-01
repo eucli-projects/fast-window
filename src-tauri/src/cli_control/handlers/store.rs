@@ -24,6 +24,7 @@ use crate::{app_apps_dir, is_https_url, is_safe_id, parse_sha256_hex_32};
 
 pub(crate) const DEFAULT_STORE_CATALOG_URL: &str =
     "https://raw.githubusercontent.com/eucli-projects/fast-window-plugins-download/main/catalog.json";
+const CATALOG_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const CATALOG_FETCH_TIMEOUT: Duration = Duration::from_secs(25);
 const WAIT_POLL_INTERVAL: Duration = Duration::from_millis(200);
 const WAIT_MAX_DURATION: Duration = Duration::from_secs(10 * 60);
@@ -498,6 +499,7 @@ fn fetch_and_parse_catalog(custom_url: Option<&str>) -> Result<ParsedStoreCatalo
     let raw: Value = tauri::async_runtime::block_on(async move {
         let client = reqwest::Client::builder()
             .user_agent(format!("fast-window/{}", env!("CARGO_PKG_VERSION")))
+            .connect_timeout(CATALOG_CONNECT_TIMEOUT)
             .timeout(CATALOG_FETCH_TIMEOUT)
             .build()
             .map_err(|e| format!("创建 HTTP 客户端失败: {e}"))?;
