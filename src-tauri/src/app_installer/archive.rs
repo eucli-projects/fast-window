@@ -1,15 +1,15 @@
 use std::collections::BTreeMap;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
-use sha2::{Digest, Sha256};
 use tauri_plugin_global_shortcut::Shortcut;
-use tokio::io::AsyncWriteExt;
 
+use crate::download_transfer::{
+    download_verified_temp_file, DownloadTimeouts, DownloadTransferSpec,
+};
 use crate::{
     ensure_writable_dir, normalize_zip_name, now_ms, parse_sha256_hex_32, rand_u32,
-    safe_relative_path, to_hex_lower,
+    safe_relative_path,
 };
 
 use super::install::is_short_icon_text;
@@ -19,14 +19,24 @@ use super::{
     TASK_CANCELED_MESSAGE,
 };
 
-const APP_PACKAGE_MAX_ZIP_BYTES: usize = 200 * 1024 * 1024;
+const APP_PACKAGE_MAX_ZIP_BYTES: u64 = 200 * 1024 * 1024;
 const APP_PACKAGE_MAX_EXTRACT_BYTES: usize = 500 * 1024 * 1024;
 const APP_PACKAGE_MAX_FILES: usize = 4096;
+const EXTRACT_COPY_CHUNK_BYTES: usize = 64 * 1024;
 pub(super) const APP_ICON_DATA_URL_MAX_LEN: usize = 700 * 1024;
-/// 下载应用压缩包到临时文件并完成 sha256 校验；取消或失败时清理临时文件。
+
+/// 下载应用压缩包到临时文件并完成 sha256 校验；取消或失败时释放句柄并清理临时文件。
 pub(crate) async fn download_app_package(
     req: &AppStoreInstallRequest,
     observer: &PackageTaskObserver,
+) -> Result<PathBuf, String> {
+    download_app_package_with_timeouts(req, observer, DownloadTimeouts::standard()).await
+}
+
+pub(super) async fn download_app_package_with_timeouts(
+    req: &AppStoreInstallRequest,
+    observer: &PackageTaskObserver,
+    timeouts: DownloadTimeouts,
 ) -> Result<PathBuf, String> {
     let apps_dir = PathBuf::from(req.install_dir.trim());
     ensure_writable_dir(&apps_dir)?;
@@ -34,74 +44,21 @@ pub(crate) async fn download_app_package(
     let stamp = now_ms();
     let rnd = rand_u32(stamp);
     let tmp_zip = apps_dir.join(format!(".tmp-app-download-{stamp}-{rnd:08x}.zip"));
-    if tmp_zip.exists() {
-        let _ = tokio::fs::remove_file(&tmp_zip).await;
-    }
 
-    let client = reqwest::Client::builder()
-        .user_agent(format!("fast-window/{}", env!("CARGO_PKG_VERSION")))
-        .timeout(Duration::from_secs(15 * 60))
-        .build()
-        .map_err(|e| format!("创建 http client 失败: {e}"))?;
+    let spec = DownloadTransferSpec {
+        url: &req.url,
+        tmp_path: &tmp_zip,
+        expected_sha256: &expected,
+        max_bytes: APP_PACKAGE_MAX_ZIP_BYTES,
+        max_bytes_error: "应用压缩包过大（>200MB）",
+        timeouts,
+    };
+    download_verified_temp_file(&spec, observer.cancel_token(), |done, total| {
+        observer.progress(done, total);
+    })
+    .await
+    .map_err(|error| error.into_message(TASK_CANCELED_MESSAGE))?;
 
-    let resp = client
-        .get(&req.url)
-        .send()
-        .await
-        .map_err(|e| format!("下载失败: {e}"))?;
-    if !resp.status().is_success() {
-        return Err(format!("下载失败: HTTP {}", resp.status().as_u16()));
-    }
-    let total_bytes = resp.content_length();
-
-    let mut downloaded = 0u64;
-    let mut hasher = Sha256::new();
-    let mut f = tokio::fs::File::create(&tmp_zip)
-        .await
-        .map_err(|e| format!("创建临时文件失败: {e}"))?;
-    let mut r = resp;
-    let download_result: Result<(), String> = async {
-        while let Some(chunk) = r
-            .chunk()
-            .await
-            .map_err(|e| format!("读取下载流失败: {e}"))?
-        {
-            if observer.canceled() {
-                return Err(TASK_CANCELED_MESSAGE.to_string());
-            }
-            downloaded = downloaded.saturating_add(chunk.len() as u64);
-            if downloaded > APP_PACKAGE_MAX_ZIP_BYTES as u64 {
-                return Err("应用压缩包过大（>200MB）".to_string());
-            }
-            hasher.update(&chunk);
-            f.write_all(&chunk)
-                .await
-                .map_err(|e| format!("写入临时文件失败: {e}"))?;
-            observer.progress(downloaded, total_bytes);
-        }
-        f.flush()
-            .await
-            .map_err(|e| format!("写入临时文件失败: {e}"))?;
-        Ok(())
-    }
-    .await;
-
-    if let Err(e) = download_result {
-        let _ = tokio::fs::remove_file(&tmp_zip).await;
-        return Err(e);
-    }
-
-    let actual = hasher.finalize();
-    if actual.as_slice() != expected.as_slice() {
-        let _ = tokio::fs::remove_file(&tmp_zip).await;
-        return Err(format!(
-            "sha256 校验失败：expected={}, got={}",
-            to_hex_lower(&expected),
-            to_hex_lower(actual.as_slice())
-        ));
-    }
-
-    observer.progress(downloaded, total_bytes.or(Some(downloaded)));
     Ok(tmp_zip)
 }
 
@@ -348,15 +305,38 @@ fn extract_zip_tree(
             std::fs::create_dir_all(parent).map_err(|e| format!("创建目录失败: {e}"))?;
         }
         let mut out = std::fs::File::create(&full).map_err(|e| format!("写入文件失败: {e}"))?;
-        let copied =
-            std::io::copy(&mut zf, &mut out).map_err(|e| format!("解压失败: {e}"))? as usize;
-        extracted_bytes = extracted_bytes.saturating_add(copied);
-        if extracted_bytes > APP_PACKAGE_MAX_EXTRACT_BYTES {
-            return Err("解压后体积过大（>500MB）".to_string());
-        }
+        extracted_bytes =
+            copy_entry_cancelable(&mut zf, &mut out, observer, extracted_bytes)?;
+        drop(out);
         observer.progress(extracted_files as u64, Some(total_entries as u64));
     }
     Ok(())
+}
+
+/// 分块流式解压单文件条目：大文件解压中途也能及时响应取消与体积上限，不阻塞整文件拷贝。
+pub(super) fn copy_entry_cancelable(
+    src: &mut impl Read,
+    dst: &mut impl Write,
+    observer: &PackageTaskObserver,
+    mut extracted_bytes: usize,
+) -> Result<usize, String> {
+    let mut buf = [0u8; EXTRACT_COPY_CHUNK_BYTES];
+    loop {
+        if observer.canceled() {
+            return Err(TASK_CANCELED_MESSAGE.to_string());
+        }
+        let n = src.read(&mut buf).map_err(|e| format!("解压失败: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        extracted_bytes = extracted_bytes.saturating_add(n);
+        if extracted_bytes > APP_PACKAGE_MAX_EXTRACT_BYTES {
+            return Err("解压后体积过大（>500MB）".to_string());
+        }
+        dst.write_all(&buf[..n])
+            .map_err(|e| format!("写入文件失败: {e}"))?;
+    }
+    Ok(extracted_bytes)
 }
 
 pub(super) fn validate_extracted_app(root: &Path, manifest: &AppPackageManifest) -> Result<(), String> {

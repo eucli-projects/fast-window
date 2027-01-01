@@ -150,6 +150,62 @@ describe('商店卡片 StoreAppCard', () => {
     expect(onOpenVersionMenu).toHaveBeenCalledWith(anchor)
     expect(onSelect).not.toHaveBeenCalled()
   })
+
+  it('任务在取消中展示禁用按钮，收敛至 canceled 后立即恢复更新按钮并展示已取消提示', () => {
+    const cancelingHtml = renderWithTheme(
+      createElement(StoreAppCard, {
+        item: SAMPLE_APP,
+        localState: { id: 'agent-deck', state: 'installed', version: '0.1.7' },
+        selected: false,
+        task: {
+          appId: 'agent-deck',
+          appName: 'Agent Deck',
+          action: 'update',
+          phase: 'downloading',
+          status: 'running',
+          cancelRequested: true,
+          startedAtMs: 1000,
+          updatedAtMs: 1001,
+        },
+        surfaceMode: 'solid',
+        onSelect: () => {},
+        onSelectVersion: () => {},
+        onOpenVersionMenu: () => {},
+        onCancelTask: () => {},
+        onDismissTask: () => {},
+      }),
+    )
+    expect(cancelingHtml).toContain('正在取消…')
+    expect(cancelingHtml).toContain('取消中')
+
+    const canceledHtml = renderWithTheme(
+      createElement(StoreAppCard, {
+        item: SAMPLE_APP,
+        localState: { id: 'agent-deck', state: 'installed', version: '0.1.7' },
+        selected: false,
+        task: {
+          appId: 'agent-deck',
+          appName: 'Agent Deck',
+          action: 'update',
+          phase: 'downloading',
+          status: 'canceled',
+          cancelRequested: true,
+          startedAtMs: 1000,
+          updatedAtMs: 1002,
+          finishedAtMs: 1002,
+        },
+        surfaceMode: 'solid',
+        onSelect: () => {},
+        onSelectVersion: () => {},
+        onOpenVersionMenu: () => {},
+        onCancelTask: () => {},
+        onDismissTask: () => {},
+      }),
+    )
+    expect(canceledHtml).toContain('已取消')
+    expect(canceledHtml).toContain('更新')
+    expect(canceledHtml).not.toContain('正在取消…')
+  })
 })
 
 describe('商店右侧挤压详情侧栏 StoreAppDetailDrawer', () => {

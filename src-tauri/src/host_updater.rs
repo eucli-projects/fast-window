@@ -1,18 +1,19 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::AppHandle;
-use tokio::io::AsyncWriteExt;
 
+use crate::download_transfer::{
+    download_verified_temp_file, DownloadTimeouts, DownloadTransferSpec, TaskCancelToken,
+};
 use crate::{
     app_data_dir, ensure_writable_dir, is_https_url, now_ms, parse_sha256_hex_32, rand_u32,
     to_hex_lower,
 };
 
-const HOST_UPDATE_MAX_MSI_BYTES: usize = 300 * 1024 * 1024;
+const HOST_UPDATE_MAX_MSI_BYTES: u64 = 300 * 1024 * 1024;
 const HOST_UPDATE_DIR_NAME: &str = "updates";
 
 #[derive(Clone, Deserialize)]
@@ -189,67 +190,19 @@ async fn download_msi_to_path(
     let stamp = now_ms();
     let rnd = rand_u32(stamp);
     let tmp_path = msi_path.with_file_name(format!(".tmp-host-update-{stamp}-{rnd:08x}.msi"));
-    if tmp_path.exists() {
-        let _ = tokio::fs::remove_file(&tmp_path).await;
-    }
 
-    let client = reqwest::Client::builder()
-        .user_agent(format!("fast-window/{}", env!("CARGO_PKG_VERSION")))
-        .timeout(Duration::from_secs(20 * 60))
-        .build()
-        .map_err(|e| format!("创建 http client 失败: {e}"))?;
-
-    let resp = client
-        .get(&req.url)
-        .send()
+    let spec = DownloadTransferSpec {
+        url: &req.url,
+        tmp_path: &tmp_path,
+        expected_sha256: &expected,
+        max_bytes: HOST_UPDATE_MAX_MSI_BYTES,
+        max_bytes_error: "宿主安装包过大（>300MB）",
+        timeouts: DownloadTimeouts::standard(),
+    };
+    let cancel = TaskCancelToken::new();
+    let outcome = download_verified_temp_file(&spec, &cancel, |_, _| {})
         .await
-        .map_err(|e| format!("下载安装包失败: {e}"))?;
-    if !resp.status().is_success() {
-        return Err(format!("下载安装包失败: HTTP {}", resp.status().as_u16()));
-    }
-
-    let mut total = 0usize;
-    let mut hasher = Sha256::new();
-    let mut file = tokio::fs::File::create(&tmp_path)
-        .await
-        .map_err(|e| format!("创建临时安装包失败: {e}"))?;
-    let mut stream = resp;
-    let download_result: Result<(), String> = async {
-        while let Some(chunk) = stream
-            .chunk()
-            .await
-            .map_err(|e| format!("读取安装包下载流失败: {e}"))?
-        {
-            total = total.saturating_add(chunk.len());
-            if total > HOST_UPDATE_MAX_MSI_BYTES {
-                return Err("宿主安装包过大（>300MB）".to_string());
-            }
-            hasher.update(&chunk);
-            file.write_all(&chunk)
-                .await
-                .map_err(|e| format!("写入临时安装包失败: {e}"))?;
-        }
-        file.flush()
-            .await
-            .map_err(|e| format!("写入临时安装包失败: {e}"))?;
-        Ok(())
-    }
-    .await;
-
-    if let Err(error) = download_result {
-        let _ = tokio::fs::remove_file(&tmp_path).await;
-        return Err(error);
-    }
-
-    let actual = hasher.finalize();
-    if actual.as_slice() != expected.as_slice() {
-        let _ = tokio::fs::remove_file(&tmp_path).await;
-        return Err(format!(
-            "安装包 sha256 校验失败：expected={}, got={}",
-            to_hex_lower(&expected),
-            to_hex_lower(actual.as_slice())
-        ));
-    }
+        .map_err(|error| error.into_message("已取消"))?;
 
     if msi_path.exists() {
         let _ = tokio::fs::remove_file(msi_path).await;
@@ -257,7 +210,8 @@ async fn download_msi_to_path(
     tokio::fs::rename(&tmp_path, msi_path)
         .await
         .map_err(|e| format!("保存安装包失败: {e}"))?;
-    Ok(total)
+    usize::try_from(outcome.bytes_written)
+        .map_err(|_| "宿主安装包体积超出平台范围".to_string())
 }
 
 fn validate_downloaded_msi_path(app: &AppHandle, path: &Path) -> Result<(), String> {

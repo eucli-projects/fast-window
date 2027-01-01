@@ -6,12 +6,13 @@ import {
   type StoreTaskSnapshot,
   type StoreTasksChangedPayload,
 } from './storeTasks'
+import { mergeStoreTaskUpdate, type StoreTaskUpdateSource } from './storeTaskMerge'
 
 export type StoreTasksMap = Map<string, StoreTaskSnapshot>
 
 /**
- * 商店任务订阅：先建立事件订阅、再拉取快照，按 updatedAtMs 合并，
- * 保证任务进度与状态在页面往返后保留，也不会被迟到的快照覆盖新进度。
+ * 商店任务订阅：先建立事件订阅、再拉取快照，按单调时间戳与终态优先规则合并，
+ * 保证任务进度与状态在页面往返后保留，也不会被迟到的旧快照把已取消/已完成终态倒退回运行中。
  * 任务由宿主侧驱动，本 hook 只观察，不拥有任务生命周期。
  */
 export function useStoreTasks(
@@ -26,15 +27,13 @@ export function useStoreTasks(
     let disposed = false
     let unlisten: UnlistenFn | null = null
 
-    const upsert = (task: StoreTaskSnapshot, fromEvent: boolean) => {
-      const prev = tasksRef.current.get(task.appId)
-      if (prev && prev.updatedAtMs > task.updatedAtMs) return
-      const next = new Map(tasksRef.current)
-      next.set(task.appId, task)
-      tasksRef.current = next
+    const upsert = (task: StoreTaskSnapshot, source: StoreTaskUpdateSource) => {
+      const merged = mergeStoreTaskUpdate(tasksRef.current, task, source)
+      if (!merged.changed) return
+      tasksRef.current = merged.next
       if (disposed) return
-      setTasks(next)
-      if (fromEvent && prev?.status === 'running' && task.status !== 'running') {
+      setTasks(merged.next)
+      if (merged.justFinished) {
         onFinishedRef.current?.(task)
       }
     }
@@ -51,12 +50,12 @@ export function useStoreTasks(
     void (async () => {
       unlisten = await listen<StoreTasksChangedPayload>(STORE_TASKS_CHANGED_EVENT, event => {
         const payload = event.payload
-        if (payload?.task) upsert(payload.task, true)
+        if (payload?.task) upsert(payload.task, 'event')
         else if (payload?.removedAppId) remove(payload.removedAppId)
       })
       const snapshot = await listStoreTasks()
       if (disposed) return
-      for (const task of snapshot) upsert(task, false)
+      for (const task of snapshot) upsert(task, 'snapshot')
     })().catch(error => {
       console.warn('[app-store] failed to subscribe store tasks:', error)
     })

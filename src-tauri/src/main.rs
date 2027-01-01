@@ -18,6 +18,7 @@ mod core;
 mod data_dir_lock;
 mod dev_console;
 mod dev_profile;
+mod download_transfer;
 mod host_actions;
 mod host_dialog;
 mod host_lifecycle;

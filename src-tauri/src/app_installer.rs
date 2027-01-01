@@ -1,5 +1,4 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use serde::de::Error as _;
@@ -8,6 +7,7 @@ use serde_json::Value;
 use tauri::AppHandle;
 
 use crate::app_lifecycle::ServiceDeclaration;
+use crate::download_transfer::TaskCancelToken;
 use crate::{
     app_apps_dir, ensure_writable_dir, is_https_url, open_dir_in_file_manager,
     parse_sha256_hex_32,
@@ -122,20 +122,24 @@ pub(crate) struct AppStoreUpdateRequest {
 /// 统一提供给下载与解压原语，避免各步骤各自定义回调与取消检查。
 #[derive(Clone)]
 pub(crate) struct PackageTaskObserver {
-    cancel: Arc<AtomicBool>,
+    cancel: TaskCancelToken,
     on_progress: Arc<dyn Fn(u64, Option<u64>) + Send + Sync>,
 }
 
 impl PackageTaskObserver {
     pub(crate) fn new(
-        cancel: Arc<AtomicBool>,
+        cancel: TaskCancelToken,
         on_progress: Arc<dyn Fn(u64, Option<u64>) + Send + Sync>,
     ) -> Self {
         Self { cancel, on_progress }
     }
 
     pub(crate) fn canceled(&self) -> bool {
-        self.cancel.load(Ordering::Relaxed)
+        self.cancel.is_canceled()
+    }
+
+    pub(crate) fn cancel_token(&self) -> &TaskCancelToken {
+        &self.cancel
     }
 
     pub(super) fn progress(&self, done: u64, total: Option<u64>) {
@@ -800,6 +804,8 @@ fn read_installed_manifest(path: &Path) -> Result<InstalledManifest, String> {
 }
 
 
+#[cfg(test)]
+mod cancel_tests;
 #[cfg(test)]
 mod tests_unit;
 #[cfg(test)]
