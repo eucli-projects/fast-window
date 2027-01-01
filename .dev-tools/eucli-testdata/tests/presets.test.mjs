@@ -55,9 +55,9 @@ test('showcase：应用包、登记记录与宿主偏好全部符合真实契约
 
   const kinds = new Set()
   for (const spec of SHOWCASE_APPS) {
-    const packageDir = path.join(out, 'apps', spec.id, 'package')
-    const manifest = readJson(path.join(packageDir, 'fw-app.json'))
-    const exePath = path.join(packageDir, spec.executable)
+    const appDir = path.join(out, 'apps', spec.id)
+    const manifest = readJson(path.join(appDir, 'fw-app.json'))
+    const exePath = path.join(appDir, spec.executable)
 
     assert.ok(fs.existsSync(exePath), `缺少占位 exe：${exePath}`)
     assert.equal(manifest.type, spec.kind)

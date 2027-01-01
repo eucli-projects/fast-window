@@ -133,7 +133,7 @@ export function buildManifest(spec) {
 }
 
 export function buildRegistryRecord(outDir, spec) {
-  const exePath = path.join(outDir, 'apps', spec.id, 'package', spec.executable)
+  const exePath = path.join(outDir, 'apps', spec.id, spec.executable)
   const record = {
     id: spec.id,
     path: exePath,
@@ -158,11 +158,11 @@ export function buildRegistryRecord(outDir, spec) {
 
 /** 把一条应用规格展开成相对路径 → 内容，以及对应的宿主登记记录。 */
 export function buildAppPackage(outDir, spec) {
-  const packageRel = `apps/${spec.id}/package`
-  const exeRel = `${packageRel}/${spec.executable}`
+  const appRel = `apps/${spec.id}`
+  const exeRel = `${appRel}/${spec.executable}`
   return {
     files: [
-      [`${packageRel}/fw-app.json`, jsonText(buildManifest(spec))],
+      [`${appRel}/fw-app.json`, jsonText(buildManifest(spec))],
       [exeRel, placeholderExe(spec.id)],
     ],
     record: buildRegistryRecord(outDir, spec),

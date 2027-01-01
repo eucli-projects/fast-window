@@ -204,8 +204,13 @@ pub(crate) fn builder_tail(builder: tauri::Builder<tauri::Wry>) -> tauri::Builde
             )
             .map_err(std::io::Error::other)?;
 
-            // 宿主数据迁移必须早于任何宿主配置读取，避免启动阶段用旧位置/默认值初始化状态。
+            // 宿主数据迁移必须早于任何宿主配置读取与自启应用调度：
+            // 先归位宿主配置与私有 KV，再执行一次性历史桌面应用拍平（此时尚未拉起任何子应用）。
             let _ = migrations::migrate_host_files_into_app_dir(app.handle());
+            let _ = migrations::migrate_plugin_storage(app.handle(), APP_STORAGE_ID);
+            if let Err(error) = migrations::flatten_legacy_desktop_app_packages(app.handle()) {
+                eprintln!("[migrations] flatten legacy desktop app packages failed: {error}");
+            }
 
             // 主窗口通过 data_directory 按窗口绑定便携 WebView2 目录，不再设置进程级
             // WEBVIEW2_USER_DATA_FOLDER，避免覆盖 Dev 控制台或被子应用继承。
@@ -244,9 +249,6 @@ pub(crate) fn builder_tail(builder: tauri::Builder<tauri::Wry>) -> tauri::Builde
                     restore_bounds_or_center(&w, &state);
                 }
             }
-
-            // 宿主私有 KV 迁移
-            let _ = migrations::migrate_plugin_storage(app.handle(), APP_STORAGE_ID);
 
             // 宿主定期更新检查调度器：由 Rust 后台按配置间隔触发事件，不受 WebView 隐藏节流影响。
             let initial_update_schedule =
