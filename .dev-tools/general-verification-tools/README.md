@@ -2,7 +2,7 @@
 
 # `general-verification-tools`：宿主应用栈与原生 CDP 验证插件
 
-本目录存放 `fast-window` 专属的插件式验证原子（与 `.dev-tools/cmd/` 中的纯 Go `eucli-test-base@0.8.0` 通用底座互补）。每颗原子独立可执行、自带离线单测，共享底层位于 [`.dev-tools/common/`](../common/README.md)（`node-cdp/` 与 `host-harness/`），并统一通过仓根 `eucli-run.json` 编排。
+本目录存放 `fast-window` 专属的插件式验证原子（与 `.dev-tools/cmd/` 中的纯 Go `eucli-test-base` 通用底座互补，模板版本见 `eucli-templates.json`）。每颗原子独立可执行、自带离线单测，共享底层位于 [`.dev-tools/common/`](../common/README.md)（`node-cdp/` 与 `host-harness/`），并统一通过仓根 `eucli-run.json` 编排。
 
 ## 插件原子清单
 
@@ -22,7 +22,7 @@
 
 | 封装 | 用途 |
 | --- | --- |
-| `verify-static` | Go 静态门禁 + 前端/双 Rust crate 静态检查 + 密钥扫描 + 文档体检 + 版本 SSOT / 多栈 Lint 基线 / 超时基线 + 体系元自检 + 宿主版本校验 |
+| `verify-static` | Go 静态门禁 + 前端/双 Rust crate 静态检查 + 密钥扫描 + 文档体检 + 版本 SSOT / 多栈 Lint / 超时 / 造数目录基线 + 体系元自检 + 宿主版本校验 |
 | `verify-unit` | Go 开发工具单测 + 构建脚本单测 + 前端单测与治理契约 + TS 属性测试 + 双 Rust crate 单测（含 `proptest`）+ Node 验证插件单测 |
 | `verify-ui-fast` | 轻量界面直连档（`atom-ui-light`）+ 固定种子 UI 状态机探索（`atom-ui-property`） |
 | `verify-fast` | 快速闭环：`verify-static` → `verify-unit` |
@@ -39,4 +39,4 @@
 go -C .dev-tools run ./cmd/run-actions --root .. atom-test-app-plugins
 ```
 
-<!-- edm-dep: eucli-run.json @ 2ce2adc49609 -->
+<!-- edm-dep: eucli-run.json @ 1c7777f1e1be -->

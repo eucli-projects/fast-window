@@ -2,7 +2,7 @@
 
 # 开发、构建与自动化验证
 
-本文记录 Fast Window 宿主仓的本地开发入口、构建命令与自动化验证矩阵（通用测试与治理底座对齐 `eucli-repo-base@0.1.0` + `eucli-test-base@0.8.0`）。
+本文记录 Fast Window 宿主仓的本地开发入口、构建命令与自动化验证矩阵（通用测试与治理底座对齐 `eucli-repo-base` + `eucli-test-base`，模板版本印记以仓根 `eucli-templates.json` 为准）。
 
 ## 环境要求
 
@@ -66,23 +66,25 @@ go -C .dev-tools run ./cmd/run-actions --root .. verify-all
 go -C .dev-tools run ./cmd/run-actions --root .. verify-all-local
 go -C .dev-tools run ./cmd/run-actions --root .. ci-status
 go -C .dev-tools run ./cmd/run-actions --root .. ci-watch
+go -C .dev-tools run ./cmd/run-actions --root .. ci-logs-sync
 ```
 
 | 封装 | 内容 |
 | --- | --- |
-| `verify-static` | Go 静态门禁 → 前端与双 Rust crate 静态检查 → 静态密钥扫描（`dir` / `staged` / `git`）→ 静态文档体检（`edm`）→ 版本 SSOT 基线 → 多栈 Lint 配置基线 → 防硬编码超时基线 → 测试体系元自检（含 `SIZE-01`、`CI-01/02`、`ISO-02`、`TPL-01`）→ 宿主版本一致性校验 |
+| `verify-static` | Go 静态门禁 → 前端与双 Rust crate 静态检查 → 静态密钥扫描（`dir` / `staged` / `git`）→ 静态文档体检（`edm`）→ 版本 SSOT 基线 → 多栈 Lint 配置基线 → 防硬编码超时基线 → 造数目录只读基线（`atom-verify-testdata-static`）→ 测试体系元自检（含 `SIZE-01`、`CI-01/02`、`ISO-02`、`TPL-01`）→ 宿主版本一致性校验 |
 | `verify-unit` | Go 开发工具单测 → 构建脚本单测 → 前端单测与治理契约 → TS 属性测试（`fast-check`）→ 双 Rust crate 单测（含 `proptest`）→ Node 隔离底座/造数器/预览与实机插件单测 |
 | `dev-preview` | 一键拉起本地隔离宿主预览实例（自动灌数、分配 CDP 与控制端口，详情见 [.dev-tools/dev-preview](../.dev-tools/dev-preview/README.md)） |
 | `verify-ui-fast` | 轻量界面直连档（`atom-ui-light`）→ 固定种子 UI 状态机探索（`atom-ui-property`） |
 | `verify-fast` | `verify-static` → `verify-unit`，用于提交前的本机快速闭环 |
 | `verify-e2e` | 轻量界面直连档（`atom-ui-light`）→ 真实静默宿主实机档（`atom-host-silent`）→ 服务发现与直连模拟应用验收档（`atom-service-discovery`） |
 | `verify-placeholders` | 运行 9 个按仓定制可运行占位入口并打印补全/清理指引 |
-| `verify-instances` | 默认经 [.dev-tools/cmd/ci-route](../.dev-tools/cmd/ci-route/README.md) 路由到 GitHub Actions 云端 CI 执行真机实例全量验收 |
+| `verify-instances` | 默认经 [.dev-tools/cmd/ci-route](../.dev-tools/cmd/ci-route/README.md) 路由到 GitHub Actions 云端 CI 执行真机实例全量验收（结束后自动归档当次日志） |
 | `verify-instances-local` | 本机兜底与 Windows 云端 CI 实际执行的真机实例全量验收（Go 底座自隔离/造数/可复现构建/性能基准 + 占位入口 + 宿主隔离/界面/造数/静默宿主/服务发现实机验收） |
-| `verify-all` | 默认经 [.dev-tools/cmd/ci-route](../.dev-tools/cmd/ci-route/README.md) 路由到云端 CI 执行全量闭环 |
+| `verify-all` | 默认经 [.dev-tools/cmd/ci-route](../.dev-tools/cmd/ci-route/README.md) 路由到云端 CI 执行全量闭环（结束后自动归档当次日志） |
 | `verify-all-local` | 本机兜底：`verify-static` → `verify-unit` → `verify-instances-local` |
 | `ci-status` | 查看最近 5 次云端 CI 运行状态（`gh run list --limit 5`） |
 | `ci-watch` | 以 30 秒轮询间隔监听云端 CI 并透传退出码（`gh run watch --interval 30 --exit-status`） |
+| `ci-logs-sync` | 经 [.dev-tools/cmd/ci-logs](../.dev-tools/cmd/ci-logs/README.md) 增量补拉最近 100 次云端测试与发版完整日志、作业耗时与汇总索引至本地滚动档案 |
 
 底层原子可单独直调：
 
@@ -143,4 +145,4 @@ gh run watch --interval 30 --exit-status
 ```
 
 <!-- edm-dep: package.json @ 6331e0866230 -->
-<!-- edm-dep: eucli-run.json @ 2ce2adc49609 -->
+<!-- edm-dep: eucli-run.json @ 1c7777f1e1be -->
